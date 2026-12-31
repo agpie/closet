@@ -227,7 +227,8 @@ export function normals(p, t) {
 
 // Give the cloth an inside and a rounded edge, and split vertices where a
 // wrapping coordinate jumps, so patterns never smear across the join.
-export function finish(p, t, attrs, thickness) {
+// `seen(v)` says whether the inside is visible at a vertex; elsewhere it is left out.
+export function finish(p, t, attrs, thickness, seen = () => true) {
   const nor = normals(p, t);
   const pos = [];
   const nn = [];
@@ -254,8 +255,10 @@ export function finish(p, t, attrs, thickness) {
     const tri = [t[i], t[i + 1], t[i + 2]];
     const wraps = tri.map((v) => attrs.map(({ size, data, period }) => (period ? -Math.round((data[v * size] - data[tri[0] * size]) / period) : 0)));
     const o = tri.map((v, c) => put(v, wraps[c], 0));
+    idx.push(o[0], o[1], o[2]);
+    if (!tri.some(seen)) continue;
     const q = tri.map((v, c) => put(v, wraps[c], 1));
-    idx.push(o[0], o[1], o[2], q[0], q[2], q[1]);
+    idx.push(q[0], q[2], q[1]);
   }
   const none = attrs.map(() => 0);
   for (const e of edges(t, n).values()) {

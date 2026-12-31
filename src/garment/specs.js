@@ -23,6 +23,13 @@ const JUMPER_FITS = rows(['chest', 'hem', 'length', 'shoulder', 'sleeve', 'bicep
   Oversized: [69, 58, 72, 61, 57, 24, 10.5, 19, 10, 3, 7, 7],
 });
 
+const TROUSER_FITS = rows(['waist', 'hip', 'rise', 'thigh', 'knee', 'hem', 'inseam', 'turnup'], {
+  Slim: [45, 51, 26, 30, 20.5, 17, 78, 0],
+  Straight: [46, 53, 28, 32, 23.5, 21, 78, 0],
+  Relaxed: [47, 56, 29, 35, 27, 24, 77, 0],
+  Wide: [44, 57, 31, 37, 34, 33, 78, 0],
+});
+
 export const GARMENTS = {
   tee: {
     label: 'Tee',
@@ -61,5 +68,23 @@ export const GARMENTS = {
     necks: { Crew: 'Crew neck', V: 'V-neck', Roll: 'Roll neck' },
     fabrics: ['Fine knit', 'Chunky knit', 'Cable', 'Chunky rib', 'Sweatshirt'],
     start: { ...JUMPER_FITS.Regular, neck: 'Crew', ...surface('Fine knit'), heather: 0, colour: '#26324a' },
+  },
+  trousers: {
+    label: 'Trousers',
+    bottom: true,
+    measures: {
+      waist: { group: 'Waist and hips', label: 'Waist width', min: 30, max: 66 },
+      hip: { group: 'Waist and hips', label: 'Hip width', min: 40, max: 74 },
+      rise: { group: 'Waist and hips', label: 'Rise, crotch to waistband', min: 20, max: 38 },
+      thigh: { group: 'Legs', label: 'Thigh width', min: 22, max: 46 },
+      knee: { group: 'Legs', label: 'Knee width', min: 15, max: 42 },
+      hem: { group: 'Legs', label: 'Hem width', min: 12, max: 42 },
+      inseam: { group: 'Legs', label: 'Inside leg', min: 20, max: 96 },
+      turnup: { group: 'Legs', label: 'Turn-ups', min: 0, max: 7 },
+    },
+    fits: TROUSER_FITS,
+    usualFit: 'Straight',
+    fabrics: ['Denim', 'Chino', 'Corduroy', 'Wool', 'Linen'],
+    start: { ...TROUSER_FITS.Straight, ...surface('Denim'), heather: 0.3, colour: '#2b3d5c' },
   },
 };

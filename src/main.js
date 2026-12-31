@@ -1,4 +1,5 @@
 import { DEFAULTS, MEASURES, PRESETS } from './body/body.js';
+import { layerOrder } from './garment/order.js';
 import { FABRICS } from './garment/fabrics.js';
 import { GARMENTS } from './garment/specs.js';
 import { createGarment } from './garment/view.js';
@@ -27,7 +28,7 @@ const surfaceRange = (fabric) => ({
   density: { label: `${FABRICS[fabric].unit[0].toUpperCase()}${FABRICS[fabric].unit.slice(1)} per cm`, min: FABRICS[fabric].density[0], max: FABRICS[fabric].density[1], step: 0.1 },
   thickness: { label: 'Thickness', min: 0.05, max: 0.35, step: 0.01 },
   fuzz: { label: 'Softness', min: 0, max: 1, step: 0.01 },
-  heather: { label: 'Marl', min: 0, max: 1, step: 0.01 },
+  heather: { label: FABRICS[fabric].denim ? 'Fading' : 'Marl', min: 0, max: 1, step: 0.01 },
 });
 const NAMES = Object.keys(GARMENTS);
 const state = {
@@ -36,7 +37,7 @@ const state = {
   drop: DROPS[saved.drop] ? saved.drop : 'Slate',
 };
 for (const k of Object.keys(DEFAULTS)) state.body[k] = inRange(saved.body?.[k], k === 'type' ? { min: 0, max: 1 } : MEASURES[k], state.body[k]);
-const usual = (fabric) => ({ density: FABRICS[fabric].density[2], thickness: FABRICS[fabric].thickness, fuzz: FABRICS[fabric].fuzz });
+const usual = (fabric) => ({ density: FABRICS[fabric].density[2], thickness: FABRICS[fabric].thickness, fuzz: FABRICS[fabric].fuzz, heather: FABRICS[fabric].denim ? 0.3 : 0 });
 const fits = {};
 for (const g of NAMES) {
   const spec = GARMENTS[g];
@@ -44,11 +45,12 @@ for (const g of NAMES) {
   const old = saved[g];
   // The tee's fit used to be saved on its own.
   const fit = saved.fits?.[g] ?? (g === 'tee' ? saved.fit : null);
-  fits[g] = Object.hasOwn(spec.fits, fit ?? '') ? fit : 'Regular';
+  fits[g] = Object.hasOwn(spec.fits, fit ?? '') ? fit : spec.usualFit ?? 'Regular';
   if (!old || typeof old !== 'object') continue;
   if (spec.fabrics.includes(old.fabric)) Object.assign(item, { fabric: old.fabric }, usual(old.fabric));
   for (const [k, q] of Object.entries({ ...spec.measures, ...surfaceRange(item.fabric) })) item[k] = inRange(old[k], q, item[k]);
-  if (Object.hasOwn(spec.necks, old.neck ?? '')) item.neck = old.neck;
+  if (spec.necks && Object.hasOwn(spec.necks, old.neck ?? '')) item.neck = old.neck;
+  item.tucked = old.tucked === true;
   if (/^#[0-9a-f]{6}$/i.test(old.colour)) item.colour = old.colour;
   item.worn = old.worn !== false;
 }
@@ -237,13 +239,34 @@ for (const g of NAMES) {
   panel.setAttribute('aria-labelledby', `tab-${g}`);
   const worn = el('input', { type: 'checkbox', id: `worn-${g}` });
   const box = el('div', { id: `sections-${g}` });
-  panel.append(el('label', { className: 'switch' }, worn, ` Wear the ${spec.label.toLowerCase()}`), box);
+  const tuck = el('input', { type: 'checkbox', id: `tuck-${g}` });
+  const tuckRow = el('label', { className: 'switch' }, tuck, ' Tuck it in');
+  if (!spec.bottom) {
+    tuck.addEventListener('change', () => {
+      item().tucked = tuck.checked;
+      // Whatever is underneath goes in too, and untucking frees what is on top.
+      const tops = NAMES.filter((k) => !GARMENTS[k].bottom);
+      const at = tops.indexOf(g);
+      tops.forEach((k, i) => {
+        if (tuck.checked ? i < at : i > at) state[k].tucked = tuck.checked;
+      });
+      commit();
+      paint();
+      reshape();
+    });
+    painters.add(() => {
+      tuck.checked = !!item().tucked;
+      tuckRow.hidden = !NAMES.some((k) => GARMENTS[k].bottom && state[k].worn) || !item().worn;
+    });
+  }
+  panel.append(el('label', { className: 'switch' }, worn, ` Wear the ${spec.label.toLowerCase()}`), ...(spec.bottom ? [] : [tuckRow]), box);
   $('panel-body').before(panel);
   painters.add(() => { worn.checked = item().worn; });
   worn.addEventListener('change', () => {
     item().worn = worn.checked;
     if (!worn.checked) views[g].set(null);
     commit();
+    paint();
     reshape();
   });
   const part = (name, open, hint) => section(box.id, name, open, hint);
@@ -279,7 +302,7 @@ for (const g of NAMES) {
   let rows = [];
   buildSurface[g] = () => {
     rows.forEach((q) => painters.delete(q.draw));
-    const start = { ...usual(item().fabric), heather: 0 };
+    const start = usual(item().fabric);
     rows = Object.entries(surfaceRange(item().fabric)).map(([k, m]) =>
       slider({
         key: `${g}.${k}`,
@@ -304,7 +327,7 @@ for (const g of NAMES) {
     chips(same(Object.keys(spec.fits)), (name) => {
       fits[g] = name;
       Object.assign(item(), spec.fits[name]);
-      if (item().neck !== 'Crew') neckDefaults();
+      if (spec.necks && item().neck !== 'Crew') neckDefaults();
       commit();
       paint();
       reshape();
@@ -318,7 +341,7 @@ for (const g of NAMES) {
     item().neckDrop = item().neck === 'V' ? Math.max(f.neckDrop, 15) : f.neckDrop;
     item().collar = item().neck === 'Roll' ? 7 : f.collar;
   };
-  part('Neckline', false, () => spec.necks[item().neck]).append(
+  if (spec.necks) part('Neckline', false, () => spec.necks[item().neck]).append(
     chips(spec.necks, (name) => {
       if (item().neck === name) return;
       item().neck = name;
@@ -332,6 +355,8 @@ for (const g of NAMES) {
   const hints = {
     Body: () => `${cm(item().chest)} wide, ${cm(item().length)} long`,
     'Shoulders and sleeves': () => `${cm(item().shoulder)}, ${cm(item().sleeve)}`,
+    'Waist and hips': () => `${cm(item().waist)}, ${cm(item().hip)}`,
+    Legs: () => `${cm(item().inseam)} long, ${cm(item().hem)} hem`,
   };
   for (const [k, m] of Object.entries(spec.measures))
     part(m.group, false, hints[m.group]).append(
@@ -404,7 +429,8 @@ function notes({ limits, measured, garments }) {
   for (const [g, shape] of Object.entries(garments)) {
     const [where, spare] = shape.fit.reduce((a, q) => (q[1] < a[1] ? q : a));
     const need = Math.round(-spare);
-    const over = NAMES.slice(0, NAMES.indexOf(g)).filter((k) => state[k].worn).map((k) => GARMENTS[k].label.toLowerCase());
+    const { order } = layerOrder(Object.fromEntries(NAMES.filter((k) => state[k].worn).map((k) => [k, state[k]])));
+    const over = order.slice(0, order.indexOf(g)).map((k) => GARMENTS[k].label.toLowerCase());
     fitNotes[g].textContent =
       (need > 8 ? `Too small: it would have to stretch ${need} cm at the ${where}`
       : need > 0 ? `Stretches ${need} cm at the ${where}`

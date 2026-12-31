@@ -5,9 +5,10 @@ import { edges } from './meshops.js';
 
 // `length(a, b, d)` gives the true cloth length between two points that start
 // d apart, so a big garment can start slim and buckle into folds.
+// `side` (-1, 0, 1 per point) keeps each leg on its own side of the middle.
 // `gap` is how far each point must stay from the skin.
 // `hold` (0..1 per point) keeps the parts that rest on the shoulders in place.
-export function settle(m, touch, { steps = 90, passes = 8, stretch = 0.9, bend = 0.1, gap, slack = 1.01, weight = 1, hold = null, top = 150, give = 0.02, length = null } = {}) {
+export function settle(m, touch, { steps = 90, passes = 8, stretch = 0.9, bend = 0.1, gap, slack = 1.01, weight = 1, hold = null, top = 150, give = 0.02, length = null, side = null } = {}) {
   const n = m.p.length / 3;
   const x = Float64Array.from(m.p);
   const prev = Float64Array.from(m.p);
@@ -79,6 +80,8 @@ export function settle(m, touch, { steps = 90, passes = 8, stretch = 0.9, bend =
       if (k % 4 === 3 || k === passes - 1)
         for (let i = 0; i < n; i++) {
           const o = i * 3;
+          if (side && side[i] && x[o] * side[i] < 0.25) x[o] = 0.25 * side[i];
+          if (x[o + 1] < 1) x[o + 1] = 1;
           const d = touch(x[o], x[o + 1], x[o + 2], dir);
           const room = gap[i];
           if (d >= room) continue;

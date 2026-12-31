@@ -4,12 +4,16 @@ export const FABRICS = {
   Jersey: { tile: 'jersey', unit: 'stitches', density: [6, 20, 13], thickness: 0.09, fuzz: 0.35, cling: 0.45, bend: 0.3, weight: 1, relief: 0.9, relax: 5 },
   Rib: { tile: 'rib', unit: 'stitches', density: [4, 16, 9], thickness: 0.12, fuzz: 0.35, cling: 0.85, bend: 0.35, weight: 1.1, relief: 1.2, relax: 6 },
   Waffle: { tile: 'waffle', unit: 'cells', density: [1.5, 5, 2.6], thickness: 0.18, fuzz: 0.45, cling: 0.4, bend: 0.45, weight: 1.1, relief: 1.3, relax: 7 },
-  Linen: { tile: 'plain', unit: 'threads', density: [8, 30, 16], thickness: 0.08, fuzz: 0.1, cling: 0.2, bend: 0.5, weight: 0.9, relief: 0.8, relax: 3 },
+  Linen: { tile: 'plain', unit: 'threads', density: [8, 30, 16], thickness: 0.08, fuzz: 0.1, cling: 0.2, bend: 0.5, weight: 0.9, relief: 0.8, relax: 3, slub: 0.2 },
   Twill: { tile: 'twill', unit: 'threads', density: [12, 40, 24], thickness: 0.12, fuzz: 0.12, cling: 0.15, bend: 0.7, weight: 1.2, relief: 0.8, relax: 4 },
   'Fine knit': { tile: 'jersey', unit: 'stitches', density: [4, 10, 6.5], thickness: 0.18, fuzz: 0.6, cling: 0.45, bend: 0.5, weight: 1.2, relief: 1, relax: 8 },
   'Chunky knit': { tile: 'jersey', unit: 'stitches', density: [1.4, 4, 2.2], thickness: 0.42, fuzz: 0.75, cling: 0.3, bend: 0.8, weight: 1.6, relief: 1.35, relax: 14 },
   Cable: { tile: 'cable', unit: 'stitches', density: [1.6, 4.5, 2.6], thickness: 0.4, fuzz: 0.65, cling: 0.3, bend: 0.8, weight: 1.6, relief: 1.25, relax: 14 },
   'Chunky rib': { tile: 'rib', unit: 'stitches', density: [1.6, 6, 3.2], thickness: 0.36, fuzz: 0.65, cling: 0.6, bend: 0.7, weight: 1.5, relief: 1.2, relax: 12 },
+  Denim: { tile: 'twill', unit: 'threads', density: [10, 34, 18], thickness: 0.14, fuzz: 0.05, cling: 0.15, bend: 0.8, weight: 1.5, relief: 0.9, relax: 5, denim: true },
+  Chino: { tile: 'twill', unit: 'threads', density: [16, 44, 28], thickness: 0.1, fuzz: 0.12, cling: 0.15, bend: 0.6, weight: 1.2, relief: 0.7, relax: 5 },
+  Corduroy: { tile: 'cord', unit: 'ridges', density: [2, 8, 3.2], thickness: 0.18, fuzz: 0.7, cling: 0.15, bend: 0.8, weight: 1.4, relief: 1.7, relax: 7 },
+  Wool: { tile: 'plain', unit: 'threads', density: [14, 36, 24], thickness: 0.11, fuzz: 0.45, cling: 0.15, bend: 0.5, weight: 1.3, relief: 0.6, relax: 8 },
   Sweatshirt: { tile: 'jersey', unit: 'stitches', density: [8, 18, 12], thickness: 0.24, fuzz: 0.45, cling: 0.25, bend: 0.75, weight: 1.4, relief: 0.8, relax: 8 },
 };
 
@@ -66,6 +70,10 @@ const HEIGHTS = {
     const ridge = (v) => Math.pow(1 - 2 * Math.abs(wrap(v)) * 0.98, 0.5) * 0 + Math.exp(-((wrap(v) / 0.17) ** 2));
     const fine = 0.1 * Math.abs(Math.sin(y * 6 * Math.PI)) * Math.abs(Math.sin(x * 6 * Math.PI));
     return [Math.max(ridge(x), ridge(y) * 0.92) * 2 + fine, Math.floor(y * 6)];
+  },
+  cord(x, y) {
+    const pile = 0.08 * Math.sin(y * 9.4 * Math.PI + Math.sin(x * 5) * 2);
+    return [yarn(Math.abs(wrap(x - 0.5)) / 0.43) * 1.7 + pile, Math.floor(x)];
   },
   plain(x, y) {
     const up = (Math.floor(x) + Math.floor(y)) & 1;

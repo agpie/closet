@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Closet editor</title>
-<meta name="claude:search" content="A 3D clothing editor in a photo studio. Shape a mannequin to body measurements, then make a T-shirt and a knitted jumper from flat-lay measurements, with adjustable fit, neckline, fabric, colour and density, and see them draped and layered. The first stage of a digital wardrobe, similar to a character creator.">
+<meta name="claude:search" content="A 3D clothing editor in a photo studio. Shape a mannequin to body measurements, then make a T-shirt, a knitted jumper and trousers from flat-lay measurements, with adjustable fit, neckline, fabric, colour and density, and see them draped and layered. The first stage of a digital wardrobe, similar to a character creator.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="src/style.css">
@@ -18,6 +18,10 @@
 <main>
   <section class="stage" aria-label="Mannequin">
     <canvas id="view" aria-label="3D mannequin. Drag to turn, scroll to zoom."></canvas>
+    <div class="history" role="group" aria-label="History">
+      <button type="button" id="undo" disabled>Undo</button>
+      <button type="button" id="redo" disabled>Redo</button>
+    </div>
     <p id="status" role="status">Getting dressed</p>
     <div class="views" role="group" aria-label="Camera view">
       <button type="button" data-view="front">Front</button>
@@ -33,10 +37,6 @@
     <header>
       <div class="tabs" role="tablist" aria-label="Edit">
         <button type="button" role="tab" id="tab-body" aria-controls="panel-body">Body</button>
-      </div>
-      <div class="history">
-        <button type="button" id="undo" disabled>Undo</button>
-        <button type="button" id="redo" disabled>Redo</button>
       </div>
     </header>
     <section id="panel-body" role="tabpanel" aria-labelledby="tab-body">

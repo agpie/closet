@@ -2,7 +2,10 @@
 import { buildBody, handParts } from './body.js';
 import { mesh } from './mesher.js';
 import { clothOf } from '../garment/fabrics.js';
-import { armClearance, makeTop, pack, tuckUnder } from '../garment/top.js';
+import { makeBottom, waistbandOf } from '../garment/bottom.js';
+import { pack, tuckInto, tuckUnder } from '../garment/layers.js';
+import { layerOrder } from '../garment/order.js';
+import { armClearance, makeTop } from '../garment/top.js';
 
 const hands = {};
 const handMesh = (h) => (hands[h] ??= mesh(handParts(), { min: [-6, -20, -6], max: [5, 5, 8] }, h));
@@ -10,25 +13,30 @@ const handMesh = (h) => (hands[h] ??= mesh(handParts(), { min: [-6, -20, -6], ma
 let last = { key: '' };
 const built = {};
 
-// clothes: { tee, jumper }, innermost first; leave one out to go without it.
-export const LAYERS = ['tee', 'jumper'];
+// clothes: { tee, jumper, trousers }; leave one out to go without it.
 export function generate(params, quality = 'fine', clothes = {}) {
-  const worn = LAYERS.filter((k) => clothes?.[k]);
-  const pose = { ...params, armOut: Math.max(0, ...worn.map((k) => armClearance(clothes[k], params))) };
+  const { order, tucked } = layerOrder(clothes);
+  const pose = { ...params, armOut: Math.max(0, ...order.filter((k) => k !== 'trousers').map((k) => armClearance(clothes[k], params))) };
   const key = quality + JSON.stringify(pose);
   if (last.key !== key) last = { key, ...bodyOnly(pose, quality) };
+  const band = clothes?.trousers ? waistbandOf(clothes.trousers, last.b) : null;
   const made = [];
   let under = null;
-  for (const k of worn) {
+  for (const k of order) {
+    const tuck = tucked.includes(k) ? band : null;
     // Rebuild only the layers that changed, or that sit on one that did.
-    const id = key + JSON.stringify([clothes[k], under]);
-    if (built[k]?.id !== id) built[k] = { id, g: makeTop(clothes[k], last.b, clothOf(clothes[k]), quality, under) };
+    const id = key + JSON.stringify([clothes[k], under, tuck]);
+    if (built[k]?.id !== id) {
+      const cloth = clothOf(clothes[k]);
+      built[k] = { id, g: k === 'trousers' ? makeBottom(clothes[k], last.b, cloth, quality, under) : makeTop(clothes[k], last.b, cloth, quality, under, tuck) };
+    }
     made.push(built[k].g);
     under = built[k].g.under;
   }
-  // Outside in: each layer is pressed under the one that covers it.
-  for (let i = made.length - 2; i >= 0; i--) made[i] = tuckUnder(made[i], made[i + 1]);
-  return { ...last.out, garments: Object.fromEntries(worn.map((k, i) => [k, pack(made[i])])) };
+  // Outside in: each layer is pressed under everything that covers it.
+  for (let i = made.length - 2; i >= 0; i--)
+    for (let j = i + 1; j < made.length; j++) made[i] = made[j].kind === 'bottom' ? tuckInto(made[i], made[j]) : tuckUnder(made[i], made[j]);
+  return { ...last.out, garments: Object.fromEntries(order.map((k, i) => [k, pack(made[i])])) };
 }
 
 function bodyOnly(params, quality) {

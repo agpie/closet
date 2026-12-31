@@ -261,10 +261,11 @@ function describe(p, s) {
   // What clothes rest on: the same body without its fine hollows and ridges.
   const underTorso = trunk.filter((q) => !q.cut).slice(0, -1);
   const underArm = limbs.slice(0, 2);
+  const underLeg = [add(legTube, 3), ...limbs.slice(2, 7)];
   const headParts = head(H, headH, g, u, add);
   const floor = cut((x, y) => y, 0.6);
 
-  return { parts: [...trunk, ...headParts, ...limbs, floor], trunk, neck, underTorso, underArm, headParts, limbs, mark, arm, frame, stance, spread, u, g, headH, handScale: aw * Math.pow(u, 0.4), bend, widthA, legParts: [add(legTube, 3)] };
+  return { parts: [...trunk, ...headParts, ...limbs, floor], trunk, neck, underTorso, underArm, underLeg, headParts, limbs, mark, arm, frame, stance, spread, u, g, headH, handScale: aw * Math.pow(u, 0.4), bend, widthA, legParts: [add(legTube, 3)] };
 }
 
 // An abstract shop-mannequin head: a single egg, tipped forward at the chin.
