@@ -233,7 +233,7 @@ function describe(p, s) {
     add(neck, 4),
     add(capsule([3 * u, lerp(shoulderY, chinY, 0.5), -3 * u], [sw - 5 * u, shoulderY - 3.6 * u, -2.4 * u], 2.3 * u, 3 * u), 5),
     add(capsule([1.9 * u, shoulderY - 0.8 * u, 3 * u], [sw - 6 * u, shoulderY - 1 * u, 0 * u], 0.6 * u, 0.5 * u), 3),
-    add(capsule([5.4 * u, chinY + 5 * u, -0.8 * u], [1.5 * u, shoulderY - 0.2 * u, 2.6 * u], 0.6 * u, 0.5 * u), 2.6),
+    add(capsule([3.9 * u, chinY + 3.5 * u, -0.6 * u], [1.5 * u, shoulderY - 0.2 * u, 2.6 * u], 0.6 * u, 0.5 * u), 2.6),
   ];
   const limbs = [
     add(armTube, 4),
@@ -256,34 +256,35 @@ function describe(p, s) {
   return { parts: [...trunk, ...headParts, ...limbs, floor], trunk, neck, headParts, limbs, mark, arm, frame, stance, spread, u, g, headH, handScale: aw * Math.pow(u, 0.4), bend, widthA, legParts: [add(legTube, 3)] };
 }
 
-// A shop-mannequin head: true proportions, quiet features.
+// An abstract shop-mannequin head: true proportions, no features.
 function head(H, headH, g, u, add, cut) {
   const k = headH / 23;
   const y0 = H - headH;
   const z0 = 1.2 * u;
   const w = lerp(1, 0.95, g);
   const E = (x, y, z, rx, ry, rz, a, b) => ellipsoid(x * k * w, y0 + y * k, z0 + z * k, rx * k * w, ry * k, rz * k, a, b);
-  const C = (a, b, r0, r1) => capsule([a[0] * k * w, y0 + a[1] * k, z0 + a[2] * k], [b[0] * k * w, y0 + b[1] * k, z0 + b[2] * k], r0 * k, r1 * k);
   const jaw = lerp(1, 0.9, g);
+  const mid = lerp(1, 0.96, g);
   return [
-    add(E(0, 15.1, -0.6, 7.6, 7.9, 9.5), 2.4),
-    add(E(0, 9.6, 2.6, 6.3, 8.6, 6.4), 3),
-    add(E(0, 4.4, 2.8, 5.2 * jaw, 3.8, 4.9), 2.6),
-    add(C([4.7 * jaw, 6, -0.4], [1.5, 1.9, 6.2], 1.4, 1.4 * jaw), 3),
-    add(E(0, 2, 6.7, 2 * jaw, 1.6, 1.5), 2.4),
-    // Brow, eye sockets, closed lids
-    add(C([0.8, 13, 7.9], [4.4, 12.9, 6], 0.8, 0.8), 2.4),
-    cut(E(3, 11.2, 9.9, 2.1, 1.4, 1.7), 2.4),
-    add(E(3, 11.1, 6.6, 1.6, 1.3, 1.4), 0.9),
-    // Cheekbones, nose, lips
-    add(E(4, 9, 5, 2.1, 1.9, 2), 3),
-    add(C([0, 12, 8], [0, 8.5, 9.9], 0.6, 0.85), 1.8),
-    add(E(0.8, 8.1, 8.9, 0.75, 0.65, 0.95), 1.2),
-    add(E(0, 5.5, 7.9, 2, 0.55, 0.9), 1.1),
-    add(E(0, 4.55, 7.7, 1.6, 0.6, 0.9), 1.1),
-    // Ears
-    add(E(7.4, 9.9, -1, 0.75, 3, 1.75, -0.16, 0.18), 0.8),
-    cut(E(8.15, 10.2, -0.5, 0.5, 1.9, 0.95, -0.16, 0.18), 0.5),
+    // One profile from chin to temples, rounded off by the cranium and chin.
+    add(E(0, 15.1, -0.6, 7.4, 7.9, 9.4), 2.4),
+    add(
+      loft(
+        [
+          [1.4, 3.8, 1, 1, 1],
+          [3, 2.8, 3.7 * jaw, 4.2, 4.2],
+          [5.5, 1.5, 5.3 * jaw, 6.5, 6],
+          [8.5, 0.6, 6.3 * mid, 7.9, 6.9],
+          [11.5, 0, 6.95, 8.6, 8.2],
+          [14.5, -0.4, 7.15, 8.8, 9],
+          [16.8, -0.6, 6.5, 8.1, 8.2],
+          [18.8, -0.6, 4.4, 5.4, 5.6],
+          [20.4, -0.6, 1.5, 2, 2],
+        ].map(([y, z, a, f, b]) => [y0 + y * k, 0, z0 + z * k, a * k * w, a * k * w, f * k, b * k, 2.1])
+      ),
+      1.6
+    ),
+    add(E(0, 2.6, 3.9, 3.3 * jaw, 2.6, 3.8), 3.4),
   ];
 }
 
@@ -333,7 +334,7 @@ export function buildBody(input) {
 export function tapes(b) {
   const noArms = combine([...b.trunk]);
   const leg = combine(b.legParts);
-  const neck = combine([b.trunk[0], { d: b.neck, k: 4 * b.u }, ...b.headParts.slice(0, 4)]);
+  const neck = combine([b.trunk[0], { d: b.neck, k: 4 * b.u }, ...b.headParts]);
   const ring = (f, y, cx, cz, whole) => {
     const h = outline(f, y, cx, cz, whole);
     return { y, points: h, length: perimeter(h) };
