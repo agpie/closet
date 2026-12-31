@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Closet mannequin</title>
+<meta name="claude:search" content="A 3D dress form in a photo studio, shaped by body measurements. Drag tape-measure sliders for height, chest, waist, hips and more to reshape a realistic mannequin generated in code, and turn it to see every side. The first stage of a digital wardrobe, similar to a character creator.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="src/style.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<main>
+  <section class="stage" aria-label="Mannequin">
+    <canvas id="view" aria-label="3D mannequin. Drag to turn, scroll to zoom."></canvas>
+    <p id="status" role="status">Building the mannequin</p>
+    <div class="views" role="group" aria-label="Camera view">
+      <button type="button" data-view="front">Front</button>
+      <button type="button" data-view="side">Side</button>
+      <button type="button" data-view="back">Back</button>
+    </div>
+    <div class="swatches">
+      <fieldset id="tones"><legend>Mannequin</legend></fieldset>
+      <fieldset id="drops"><legend>Backdrop</legend></fieldset>
+    </div>
+  </section>
+  <aside aria-label="Measurements">
+    <header>
+      <h1>Mannequin</h1>
+      <div class="history">
+        <button type="button" id="undo" disabled>Undo</button>
+        <button type="button" id="redo" disabled>Redo</button>
+      </div>
+    </header>
+    <div class="presets" role="group" aria-label="Starting body">
+      <button type="button" data-preset="Masculine">Masculine</button>
+      <button type="button" data-preset="Feminine">Feminine</button>
+    </div>
+    <div class="type">
+      <label for="m-type">Body type</label>
+      <input id="m-type" type="range" min="0" max="1" step="0.01">
+      <div class="ends" aria-hidden="true"><span>Masculine</span><span>Feminine</span></div>
+    </div>
+    <form id="measures" autocomplete="off"></form>
+    <p class="note" id="note"></p>
+  </aside>
+</main>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
