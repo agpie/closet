@@ -24,7 +24,7 @@ export function createShaper(onShape, onBusy) {
   };
   const inline = async (job, done) => {
     const { generate } = await import('./body/generate.js');
-    setTimeout(() => done({ turn: job.turn, quality: job.quality, result: generate(job.params, job.quality, job.tee) }), 20);
+    setTimeout(() => done({ turn: job.turn, quality: job.quality, result: generate(job.params, job.quality, job.clothes) }), 20);
   };
   const post = (which, job, done) => {
     if (blocked) return inline(job, done);
@@ -68,8 +68,8 @@ export function createShaper(onShape, onBusy) {
     });
   };
   return {
-    request(params, tee, now = false) {
-      latest = { params: { ...params }, tee: tee && { ...tee }, turn: ++turn };
+    request(params, clothes, now = false) {
+      latest = { params: { ...params }, clothes: structuredClone(clothes), turn: ++turn };
       clearTimeout(timer);
       if (now) return detail(latest);
       wanted = latest;

@@ -12,7 +12,7 @@ body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.4 "H
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
-main { display: grid; grid-template-columns: minmax(0, 1fr) 356px; height: 100%; }
+main { display: grid; grid-template-columns: minmax(0, 1fr) 384px; height: 100%; }
 
 .stage { position: relative; overflow: hidden; background: #8b9298; }
 canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
@@ -44,8 +44,8 @@ summary small { margin-left: auto; font-size: 14px; font-weight: 400; letter-spa
 summary:hover span { text-decoration: underline; text-decoration-color: var(--tape); text-decoration-thickness: 4px; text-underline-offset: 4px; }
 details[open] > summary small { visibility: hidden; }
 [hidden] { display: none !important; }
-.tabs { display: flex; gap: 18px; }
-.tabs button { border: 0; background: none; padding: 0; min-height: 44px; font-size: 28px; line-height: 1; font-weight: 600; letter-spacing: -.015em; color: #a3a196; }
+.tabs { display: flex; gap: 15px; }
+.tabs button { border: 0; background: none; padding: 0; min-height: 44px; font-size: 22px; line-height: 1; font-weight: 600; letter-spacing: -.015em; color: #a3a196; }
 .tabs button:hover { color: var(--ink); }
 .tabs button[aria-selected="true"] { color: var(--ink); box-shadow: inset 0 -5px 0 var(--tape); }
 .switch { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 8px; font-weight: 500; cursor: pointer; }
@@ -60,7 +60,8 @@ details[open] > summary small { visibility: hidden; }
 .dots button { width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 1px solid rgb(0 0 0 / .25); }
 .dots button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--ink); }
 input[type="color"] { width: 44px; height: 32px; padding: 2px; border: 1px solid var(--ink); border-radius: 4px; background: #fff; cursor: pointer; }
-.history button { border: 0; background: none; min-height: 44px; padding: 0 8px; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+.history { white-space: nowrap; }
+.history button { border: 0; background: none; min-height: 44px; padding: 0 5px; font-size: 15px; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
 .history button:disabled { color: #a3a196; text-decoration: none; cursor: default; }
 .presets { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 14px 0 16px; }
 .presets button { min-height: 44px; border: 1px solid var(--ink); background: none; border-radius: 4px; font-weight: 500; }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Closet editor</title>
-<meta name="claude:search" content="A 3D clothing editor in a photo studio. Shape a mannequin to body measurements, then make a T-shirt from flat-lay measurements with adjustable fit, neckline, knit or woven fabric, colour and density, and see it draped. The first stage of a digital wardrobe, similar to a character creator.">
+<meta name="claude:search" content="A 3D clothing editor in a photo studio. Shape a mannequin to body measurements, then make a T-shirt and a knitted jumper from flat-lay measurements, with adjustable fit, neckline, fabric, colour and density, and see them draped and layered. The first stage of a digital wardrobe, similar to a character creator.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="src/style.css">
@@ -32,7 +32,6 @@
   <aside aria-label="Editor">
     <header>
       <div class="tabs" role="tablist" aria-label="Edit">
-        <button type="button" role="tab" id="tab-tee" aria-controls="panel-tee">Tee</button>
         <button type="button" role="tab" id="tab-body" aria-controls="panel-body">Body</button>
       </div>
       <div class="history">
@@ -40,25 +39,6 @@
         <button type="button" id="redo" disabled>Redo</button>
       </div>
     </header>
-    <section id="panel-tee" role="tabpanel" aria-labelledby="tab-tee">
-      <label class="switch"><input type="checkbox" id="worn"> <span>Wear the tee</span></label>
-      <div id="teesections">
-        <div id="fabricbox">
-          <div class="chips" id="fabrics" role="radiogroup" aria-label="Fabric"></div>
-          <div class="colour">
-            <label for="colour">Colour</label>
-            <div class="dots" id="colours" role="group" aria-label="Suggested colours"></div>
-            <input type="color" id="colour">
-          </div>
-          <div id="surface"></div>
-        </div>
-        <div id="fitbox">
-          <div class="chips" id="fits" role="group" aria-label="Fit"></div>
-          <p class="note" id="fitnote"></p>
-        </div>
-        <div class="chips" id="necks" role="radiogroup" aria-label="Neckline"></div>
-      </div>
-    </section>
     <section id="panel-body" role="tabpanel" aria-labelledby="tab-body">
     <div class="presets" role="group" aria-label="Starting body">
       <button type="button" data-preset="Masculine">Masculine</button>

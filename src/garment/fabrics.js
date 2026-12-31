@@ -1,17 +1,23 @@
 // Fabric settings, plus the small repeating tiles that give each its surface.
+// density: [least, most, usual]. relax: how many small creases to iron out.
 export const FABRICS = {
-  Jersey: { tile: 'jersey', unit: 'stitches', density: [6, 20, 13], thickness: 0.09, fuzz: 0.35, cling: 0.45, bend: 0.22, weight: 1, relief: 0.9 },
-  Rib: { tile: 'rib', unit: 'stitches', density: [4, 16, 9], thickness: 0.12, fuzz: 0.35, cling: 0.85, bend: 0.25, weight: 1.1, relief: 1.2 },
-  Waffle: { tile: 'waffle', unit: 'cells', density: [1.5, 5, 2.6], thickness: 0.18, fuzz: 0.45, cling: 0.4, bend: 0.4, weight: 1.1, relief: 1.3 },
-  Linen: { tile: 'plain', unit: 'threads', density: [8, 30, 16], thickness: 0.08, fuzz: 0.1, cling: 0.2, bend: 0.4, weight: 0.9, relief: 0.8 },
-  Twill: { tile: 'twill', unit: 'threads', density: [12, 40, 24], thickness: 0.12, fuzz: 0.12, cling: 0.15, bend: 0.6, weight: 1.2, relief: 0.8 },
+  Jersey: { tile: 'jersey', unit: 'stitches', density: [6, 20, 13], thickness: 0.09, fuzz: 0.35, cling: 0.45, bend: 0.3, weight: 1, relief: 0.9, relax: 5 },
+  Rib: { tile: 'rib', unit: 'stitches', density: [4, 16, 9], thickness: 0.12, fuzz: 0.35, cling: 0.85, bend: 0.35, weight: 1.1, relief: 1.2, relax: 6 },
+  Waffle: { tile: 'waffle', unit: 'cells', density: [1.5, 5, 2.6], thickness: 0.18, fuzz: 0.45, cling: 0.4, bend: 0.45, weight: 1.1, relief: 1.3, relax: 7 },
+  Linen: { tile: 'plain', unit: 'threads', density: [8, 30, 16], thickness: 0.08, fuzz: 0.1, cling: 0.2, bend: 0.5, weight: 0.9, relief: 0.8, relax: 3 },
+  Twill: { tile: 'twill', unit: 'threads', density: [12, 40, 24], thickness: 0.12, fuzz: 0.12, cling: 0.15, bend: 0.7, weight: 1.2, relief: 0.8, relax: 4 },
+  'Fine knit': { tile: 'jersey', unit: 'stitches', density: [4, 10, 6.5], thickness: 0.18, fuzz: 0.6, cling: 0.45, bend: 0.5, weight: 1.2, relief: 1, relax: 8 },
+  'Chunky knit': { tile: 'jersey', unit: 'stitches', density: [1.4, 4, 2.2], thickness: 0.42, fuzz: 0.75, cling: 0.3, bend: 0.8, weight: 1.6, relief: 1.35, relax: 14 },
+  Cable: { tile: 'cable', unit: 'stitches', density: [1.6, 4.5, 2.6], thickness: 0.4, fuzz: 0.65, cling: 0.3, bend: 0.8, weight: 1.6, relief: 1.25, relax: 14 },
+  'Chunky rib': { tile: 'rib', unit: 'stitches', density: [1.6, 6, 3.2], thickness: 0.36, fuzz: 0.65, cling: 0.6, bend: 0.7, weight: 1.5, relief: 1.2, relax: 12 },
+  Sweatshirt: { tile: 'jersey', unit: 'stitches', density: [8, 18, 12], thickness: 0.24, fuzz: 0.45, cling: 0.25, bend: 0.75, weight: 1.4, relief: 0.8, relax: 8 },
 };
 
 // Physical behaviour for the shape and the simulation. Thicker cloth is stiffer.
 export function clothOf(tee) {
   const f = FABRICS[tee.fabric];
   const k = tee.thickness / f.thickness;
-  return { thickness: tee.thickness, cling: f.cling, bend: Math.min(0.95, f.bend * k), stretch: 0.92, weight: f.weight * Math.sqrt(k), slack: 1.002 };
+  return { thickness: tee.thickness, cling: f.cling, bend: Math.min(0.95, f.bend * k), stretch: 0.92, weight: f.weight * Math.sqrt(k), slack: 1.002, relax: f.relax };
 }
 
 const wrap = (v) => v - Math.round(v);
@@ -42,6 +48,19 @@ const HEIGHTS = {
     const [h, id] = HEIGHTS.jersey(x, y);
     const w = Math.cos(((x % 4) / 4) * 2 * Math.PI - Math.PI / 2);
     return [h * 0.45 + Math.max(-0.75, Math.min(0.9, w * 1.5)) * 1.5 + 1, id];
+  },
+  // Two ropes of stitches crossing each other between sunken columns.
+  cable(x, y) {
+    const [knit, id] = HEIGHTS.jersey(x, y);
+    const turn = (y / 8) * 2 * Math.PI;
+    let best = 0;
+    for (const s of [-1, 1]) {
+      const c = 4 + s * 1.35 * Math.cos(turn);
+      const over = 1 + s * 0.35 * Math.sin(turn);
+      best = Math.max(best, yarn(Math.abs(x - c) / 1.45) * over);
+    }
+    const purl = 0.35 * Math.abs(Math.sin(y * 2 * Math.PI));
+    return best > 0.05 ? [best * 2.1 + knit * 0.45, id] : [purl, id];
   },
   waffle(x, y) {
     const ridge = (v) => Math.pow(1 - 2 * Math.abs(wrap(v)) * 0.98, 0.5) * 0 + Math.exp(-((wrap(v) / 0.17) ** 2));

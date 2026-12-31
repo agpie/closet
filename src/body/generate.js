@@ -2,19 +2,33 @@
 import { buildBody, handParts } from './body.js';
 import { mesh } from './mesher.js';
 import { clothOf } from '../garment/fabrics.js';
-import { armClearance, makeTee } from '../garment/tee.js';
+import { armClearance, makeTop, pack, tuckUnder } from '../garment/top.js';
 
 const hands = {};
 const handMesh = (h) => (hands[h] ??= mesh(handParts(), { min: [-6, -20, -6], max: [5, 5, 8] }, h));
 
 let last = { key: '' };
+const built = {};
 
-// tee is optional; without it you get the bare mannequin.
-export function generate(params, quality = 'fine', tee = null) {
-  const pose = { ...params, armOut: tee ? armClearance(tee, params) : 0 };
+// clothes: { tee, jumper }, innermost first; leave one out to go without it.
+export const LAYERS = ['tee', 'jumper'];
+export function generate(params, quality = 'fine', clothes = {}) {
+  const worn = LAYERS.filter((k) => clothes?.[k]);
+  const pose = { ...params, armOut: Math.max(0, ...worn.map((k) => armClearance(clothes[k], params))) };
   const key = quality + JSON.stringify(pose);
   if (last.key !== key) last = { key, ...bodyOnly(pose, quality) };
-  return { ...last.out, garment: tee ? makeTee(tee, last.b, clothOf(tee), quality) : null };
+  const made = [];
+  let under = null;
+  for (const k of worn) {
+    // Rebuild only the layers that changed, or that sit on one that did.
+    const id = key + JSON.stringify([clothes[k], under]);
+    if (built[k]?.id !== id) built[k] = { id, g: makeTop(clothes[k], last.b, clothOf(clothes[k]), quality, under) };
+    made.push(built[k].g);
+    under = built[k].g.under;
+  }
+  // Outside in: each layer is pressed under the one that covers it.
+  for (let i = made.length - 2; i >= 0; i--) made[i] = tuckUnder(made[i], made[i + 1]);
+  return { ...last.out, garments: Object.fromEntries(worn.map((k, i) => [k, pack(made[i])])) };
 }
 
 function bodyOnly(params, quality) {

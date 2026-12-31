@@ -168,6 +168,41 @@ export function subdivide(m, attrs) {
   return { mesh: { p: out, t }, attrs: split };
 }
 
+// Even out small creases while keeping large folds. Edges are smoothed only
+// along themselves, and `still` (0..1 per point) protects areas like the collar.
+export function relax(m, passes, still) {
+  const n = m.p.length / 3;
+  const list = [...edges(m.t, n).values()];
+  const rim = new Uint8Array(n);
+  for (const e of list) if (e.o2 < 0) rim[e.a] = rim[e.b] = 1;
+  const use = list.filter((e) => e.o2 < 0 || !(rim[e.a] && rim[e.b]));
+  let p = m.p;
+  for (let k = 0; k < passes; k++) {
+    const sum = new Float64Array(n * 3);
+    const count = new Uint16Array(n);
+    const pull = (a, b) => {
+      count[a]++;
+      for (let c = 0; c < 3; c++) sum[a * 3 + c] += p[b * 3 + c];
+    };
+    for (const { a, b, o2 } of use) {
+      if (!rim[a] || o2 < 0) pull(a, b);
+      if (!rim[b] || o2 < 0) pull(b, a);
+    }
+    // Move straight in or out only, so seams and stitches stay where they were.
+    const nor = normals(p, m.t);
+    const next = p.slice();
+    for (let i = 0; i < n; i++) {
+      if (!count[i]) continue;
+      const k2 = 0.5 * (1 - Math.min(1, still[i] * 2.86));
+      const d = [0, 1, 2].map((c) => (sum[i * 3 + c] / count[i] - p[i * 3 + c]) * k2);
+      const along = d[0] * nor[i * 3] + d[1] * nor[i * 3 + 1] + d[2] * nor[i * 3 + 2];
+      for (let c = 0; c < 3; c++) next[i * 3 + c] += rim[i] ? d[c] : nor[i * 3 + c] * along;
+    }
+    p = next;
+  }
+  return p;
+}
+
 export function normals(p, t) {
   const n = new Float32Array(p.length);
   for (let i = 0; i < t.length; i += 3) {

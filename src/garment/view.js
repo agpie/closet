@@ -22,7 +22,7 @@ varying vec2 vFlat; varying vec2 vTube; varying vec4 vEdges; varying vec3 vTrims
 const FRAGMENT = `
 varying vec2 vFlat; varying vec2 vTube; varying vec4 vEdges; varying vec3 vTrims;
 uniform sampler2D fabric; uniform sampler2D ribbing;
-uniform float tileCm, relief, slub, collar, heather, deep;
+uniform float ribCm, ribHem, ribCuff, tileCm, relief, slub, collar, heather, deep;
 vec4 fab; float seam; float shade;
 float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
@@ -47,6 +47,9 @@ export function createGarment(studio) {
     tileCm: { value: 1 },
     relief: { value: 1 },
     collar: { value: 2 },
+    ribCm: { value: 0.6 },
+    ribHem: { value: 0 },
+    ribCuff: { value: 0 },
     heather: { value: 0 },
     deep: { value: 0.3 },
     slub: { value: 0 },
@@ -61,22 +64,27 @@ export function createGarment(studio) {
         '#include <color_fragment>',
         `#include <color_fragment>
         bool onSleeve = vEdges.w > 0.;
-        bool onCollar = vEdges.z < collar;
+        bool onNeck = vEdges.z < collar;
+        bool onHem = !onNeck && !onSleeve && vEdges.x < ribHem;
+        bool onCuff = !onNeck && onSleeve && vEdges.y < ribCuff;
+        bool onCollar = onNeck || onHem || onCuff;
         vec2 fx = dFdx(vFlat), fy = dFdy(vFlat), sx = dFdx(vTube), sy = dFdy(vTube);
         fx *= 1.3; fy *= 1.3; sx *= 1.3; sy *= 1.3;
         vec2 cuv = vec2(vTrims.x, vEdges.z), cx = dFdx(cuv), cy = dFdy(cuv);
+        if (onHem) { cuv = vFlat; cx = fx; cy = fy; }
+        if (onCuff) { cuv = vTube; cx = sx; cy = sy; }
         vec2 uvC = onCollar ? cuv : onSleeve ? vTube : vFlat;
         vec2 ux = onCollar ? cx : onSleeve ? sx : fx, uy = onCollar ? cy : onSleeve ? sy : fy;
-        float ts = onCollar ? ${(REPEAT * 0.075).toFixed(3)} : tileCm;
+        float ts = onCollar ? ribCm : tileCm;
         fab = onCollar ? textureGrad(ribbing, uvC / ts, ux / ts, uy / ts) : textureGrad(fabric, uvC / ts, ux / ts, uy / ts);
         float hemRows = line(vEdges.x - 2.1, .035) + line(vEdges.x - 2.6, .035);
         float cuffRows = line(vEdges.y - 2.1, .035) + line(vEdges.y - 2.6, .035);
-        float stitched = (onSleeve ? 0. : hemRows * dashes(vFlat.x)) + (onSleeve ? cuffRows * dashes(vTube.x) : 0.) + line(vEdges.z - collar - .45, .03) * dashes(vTrims.x);
-        float joins = line(vEdges.z - collar, .07) + line(vEdges.w, .07) + (onCollar ? 0. : line(vTrims.y, .06)) + (onSleeve ? 0. : line(vTrims.z, .05));
+        float stitched = (onSleeve || ribHem > 0. ? 0. : hemRows * dashes(vFlat.x)) + (onSleeve && ribCuff == 0. ? cuffRows * dashes(vTube.x) : 0.) + (ribHem > 0. ? 0. : line(vEdges.z - collar - .45, .03) * dashes(vTrims.x));
+        float joins = line(vEdges.z - collar, .07) + line(vEdges.w, .07) + (ribHem > 0. && !onSleeve ? line(vEdges.x - ribHem, .07) : 0.) + (ribCuff > 0. && onSleeve ? line(vEdges.y - ribCuff, .07) : 0.) + (onCollar ? 0. : line(vTrims.y, .06)) + (onSleeve ? 0. : line(vTrims.z, .05));
         // Heights in centimetres: turned hems and the collar stand slightly proud.
         seam = -joins * .055 - stitched * .03
           + .035 * smoothstep(.06, -.06, vEdges.z - collar)
-          + (onSleeve ? 0. : .02 * smoothstep(2.75, 2.6, vEdges.x));
+          + (onSleeve || ribHem > 0. ? 0. : .02 * smoothstep(2.75, 2.6, vEdges.x));
         shade = 1. - .42 * clamp(joins, 0., 1.) - .22 * clamp(stitched, 0., 1.);
         float far = clamp(length(ux) / ts * 3., 0., 1.);
         shade *= mix(mix(1. - deep, 1.04, fab.b), 1. - deep * .45, far);
@@ -123,6 +131,8 @@ export function createGarment(studio) {
         mesh.geometry.dispose();
         mesh.geometry = g;
         u.collar.value = data.collar;
+        u.ribHem.value = data.rib;
+        u.ribCuff.value = data.cuffRib;
       }
       studio.invalidate();
     },
@@ -132,6 +142,8 @@ export function createGarment(studio) {
       u.fabric.value = tile(f.tile);
       u.tileCm.value = REPEAT / tee.density;
       u.relief.value = f.relief;
+      // Trims are knitted finer than the body, but never finer than a tee's.
+      u.ribCm.value = Math.max(REPEAT * 0.075, tee.thickness * REPEAT * 0.55);
       u.deep.value = f.tile === 'waffle' ? 0.4 : 0.3;
       u.slub.value = f.tile === 'plain' ? 0.2 : 0;
       u.heather.value = tee.heather;

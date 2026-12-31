@@ -1,6 +1,6 @@
 import { DEFAULTS, MEASURES, PRESETS } from './body/body.js';
 import { FABRICS } from './garment/fabrics.js';
-import { TEE_DEFAULT, TEE_FITS, TEE_MEASURES } from './garment/tee.js';
+import { GARMENTS } from './garment/specs.js';
 import { createGarment } from './garment/view.js';
 import { createMannequin } from './mannequin.js';
 import { createShaper } from './shaper.js';
@@ -29,28 +29,36 @@ const surfaceRange = (fabric) => ({
   fuzz: { label: 'Softness', min: 0, max: 1, step: 0.01 },
   heather: { label: 'Marl', min: 0, max: 1, step: 0.01 },
 });
+const NAMES = Object.keys(GARMENTS);
 const state = {
   body: { ...DEFAULTS },
-  tee: { ...TEE_DEFAULT, worn: true },
   tone: TONES[saved.tone] ? saved.tone : 'Plaster',
   drop: DROPS[saved.drop] ? saved.drop : 'Slate',
 };
 for (const k of Object.keys(DEFAULTS)) state.body[k] = inRange(saved.body?.[k], k === 'type' ? { min: 0, max: 1 } : MEASURES[k], state.body[k]);
-if (saved.tee && typeof saved.tee === 'object') {
-  const t = saved.tee;
-  if (FABRICS[t.fabric]) Object.assign(state.tee, { fabric: t.fabric, density: FABRICS[t.fabric].density[2], thickness: FABRICS[t.fabric].thickness, fuzz: FABRICS[t.fabric].fuzz });
-  for (const [k, r] of Object.entries({ ...TEE_MEASURES, ...surfaceRange(state.tee.fabric) })) state.tee[k] = inRange(t[k], r, state.tee[k]);
-  if (t.neck === 'V') state.tee.neck = 'V';
-  if (/^#[0-9a-f]{6}$/i.test(t.colour)) state.tee.colour = t.colour;
-  state.tee.worn = t.worn !== false;
+const usual = (fabric) => ({ density: FABRICS[fabric].density[2], thickness: FABRICS[fabric].thickness, fuzz: FABRICS[fabric].fuzz });
+const fits = {};
+for (const g of NAMES) {
+  const spec = GARMENTS[g];
+  const item = (state[g] = { ...spec.start, worn: true });
+  const old = saved[g];
+  // The tee's fit used to be saved on its own.
+  const fit = saved.fits?.[g] ?? (g === 'tee' ? saved.fit : null);
+  fits[g] = Object.hasOwn(spec.fits, fit ?? '') ? fit : 'Regular';
+  if (!old || typeof old !== 'object') continue;
+  if (spec.fabrics.includes(old.fabric)) Object.assign(item, { fabric: old.fabric }, usual(old.fabric));
+  for (const [k, q] of Object.entries({ ...spec.measures, ...surfaceRange(item.fabric) })) item[k] = inRange(old[k], q, item[k]);
+  if (Object.hasOwn(spec.necks, old.neck ?? '')) item.neck = old.neck;
+  if (/^#[0-9a-f]{6}$/i.test(old.colour)) item.colour = old.colour;
+  item.worn = old.worn !== false;
 }
 // "Reset" returns a measurement to the last starting point chosen.
 let base = PRESETS[saved.base] ? saved.base : 'Masculine';
-let fit = TEE_FITS[saved.fit] ? saved.fit : 'Regular';
-let tab = saved.tab === 'body' ? 'body' : 'tee';
+const TABS = [...NAMES, 'body'];
+let tab = TABS.includes(saved.tab) ? saved.tab : NAMES[NAMES.length - 1];
 const save = () => {
   try {
-    localStorage.setItem(STORE, JSON.stringify({ ...state, base, fit, tab, folded }));
+    localStorage.setItem(STORE, JSON.stringify({ ...state, base, fits, tab, folded }));
   } catch { /* private browsing: carry on without saving */ }
 };
 
@@ -63,30 +71,31 @@ try {
   throw e;
 }
 const mannequin = createMannequin(studio);
-const garment = createGarment(studio);
+const views = Object.fromEntries(NAMES.map((g) => [g, createGarment(studio)]));
 mannequin.setTone(TONES[state.tone]);
 studio.setBackdrop(DROPS[state.drop]);
 studio.look(0.42, state.body.height, true);
-garment.dress(state.tee);
+NAMES.forEach((g) => views[g].dress(state[g]));
 
 let shown = false;
 const shaper = createShaper(
   (r, settled) => {
     mannequin.set(r);
-    garment.set(r.garment);
+    NAMES.forEach((g) => views[g].set(r.garments[g]));
     shown = true;
     if (settled) notes(r);
   },
   (busy) => {
-    status.textContent = !busy ? '' : !shown ? 'Getting dressed' : state.tee.worn ? 'Settling the fabric' : '';
+    status.textContent = !busy ? '' : !shown ? 'Getting dressed' : NAMES.some((g) => state[g].worn) ? 'Settling the fabric' : '';
   }
 );
-const reshape = (now) => shaper.request(state.body, state.tee.worn ? state.tee : null, now);
+const reshape = (now) =>
+  shaper.request(state.body, Object.fromEntries(NAMES.filter((g) => state[g].worn).map((g) => [g, state[g]])), now);
 
 // ---- Undo ----
 const past = [];
 const future = [];
-const snapshot = () => JSON.stringify({ body: state.body, tee: state.tee, base, fit });
+const snapshot = () => JSON.stringify({ body: state.body, ...Object.fromEntries(NAMES.map((g) => [g, state[g]])), base, fits });
 let before = snapshot();
 const commit = () => {
   const now = snapshot();
@@ -103,10 +112,14 @@ const travel = (from, to) => {
   to.push(before);
   before = from.pop();
   const s = JSON.parse(before);
-  Object.assign(state, { body: s.body, tee: s.tee });
-  [base, fit] = [s.base, s.fit];
-  garment.dress(state.tee);
-  buildSurface();
+  state.body = s.body;
+  base = s.base;
+  Object.assign(fits, s.fits);
+  for (const g of NAMES) {
+    state[g] = s[g];
+    views[g].dress(state[g]);
+    buildSurface[g]();
+  }
   paint();
   save();
   reshape();
@@ -190,98 +203,141 @@ section('measures', 'Overall', true, BODY_HINTS.Overall).append(document.querySe
 for (const [k, m] of Object.entries(MEASURES))
   section('measures', m.group, m.group === 'Chest and waist', BODY_HINTS[m.group]).append(slider({ key: k, ...m, unit: 'cm', get: () => state.body[k], set: (v) => (state.body[k] = v), original: () => PRESETS[base][k], change: reshape.bind(null, false), hover: k }).row);
 
-section('teesections', 'Fabric', true, () => state.tee.fabric).append($('fabricbox'));
-section('teesections', 'Fit', true, () => Object.keys(TEE_FITS).find((n) => Object.entries(TEE_FITS[n]).every(([k, v]) => state.tee[k] === v)) ?? 'Custom').append($('fitbox'));
-section('teesections', 'Neckline', false, () => (state.tee.neck === 'V' ? 'V-neck' : 'Crew neck')).append($('necks'));
-const TEE_HINTS = {
-  Body: () => `${cm(state.tee.chest)} wide, ${cm(state.tee.length)} long`,
-  'Shoulders and sleeves': () => `${cm(state.tee.shoulder)}, ${cm(state.tee.sleeve)}`,
+// ---- Garment panels, one per tab, built from the garment's description ----
+const el = (tag, props = {}, ...kids) => {
+  const n = Object.assign(document.createElement(tag), props);
+  n.append(...kids);
+  return n;
 };
-for (const [k, m] of Object.entries(TEE_MEASURES))
-  section('teesections', m.group, false, TEE_HINTS[m.group]).append(slider({ key: `tee.${k}`, ...m, unit: 'cm', get: () => state.tee[k], set: (v) => (state.tee[k] = v), original: () => TEE_FITS[fit][k], change: reshape.bind(null, false) }).row);
-
-let surfaceRows = [];
-function buildSurface() {
-  surfaceRows.forEach((r) => painters.delete(r.draw));
-  const f = FABRICS[state.tee.fabric];
-  const start = { density: f.density[2], thickness: f.thickness, fuzz: f.fuzz, heather: 0 };
-  surfaceRows = Object.entries(surfaceRange(state.tee.fabric)).map(([k, m]) =>
-    slider({
-      key: `tee.${k}`,
-      ...m,
-      unit: k === 'thickness' ? 'cm' : '',
-      get: () => state.tee[k],
-      set: (v) => (state.tee[k] = v),
-      original: () => start[k],
-      change: () => {
-        garment.dress(state.tee);
-        if (k === 'thickness') reshape();
-      },
-    })
-  );
-  $('surface').replaceChildren(...surfaceRows.map((r) => r.row));
-}
-
-// ---- Choices ----
-const chips = (box, names, pick, active, role) => {
-  for (const name of names) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.textContent = name;
-    if (role) b.setAttribute('role', role);
+const chips = (names, pick, active, radio) => {
+  const box = el('div', { className: 'chips' });
+  if (radio) box.setAttribute('role', 'radiogroup');
+  for (const [name, label] of Object.entries(names)) {
+    const b = el('button', { type: 'button', textContent: label });
+    if (radio) b.setAttribute('role', 'radio');
     b.addEventListener('click', () => pick(name));
-    $(box).append(b);
-    painters.add(() => b.setAttribute(role === 'radio' ? 'aria-checked' : 'aria-pressed', active(name)));
+    painters.add(() => b.setAttribute(radio ? 'aria-checked' : 'aria-pressed', active(name)));
+    box.append(b);
   }
+  return box;
 };
-chips('fabrics', Object.keys(FABRICS), (name) => {
-  const f = FABRICS[name];
-  Object.assign(state.tee, { fabric: name, density: f.density[2], thickness: f.thickness, fuzz: f.fuzz });
-  buildSurface();
-  garment.dress(state.tee);
-  commit();
-  paint();
-  reshape();
-}, (name) => state.tee.fabric === name, 'radio');
-chips('fits', Object.keys(TEE_FITS), (name) => {
-  fit = name;
-  Object.assign(state.tee, TEE_FITS[name]);
-  commit();
-  paint();
-  reshape();
-}, (name) => Object.entries(TEE_FITS[name]).every(([k, v]) => state.tee[k] === v));
-chips('necks', ['Crew', 'V'], (name) => {
-  if (state.tee.neck === name) return;
-  state.tee.neck = name;
-  // A V needs more depth than a crew to read as one.
-  if (name === 'V') state.tee.neckDrop = Math.max(state.tee.neckDrop, 15);
-  else state.tee.neckDrop = Math.min(state.tee.neckDrop, TEE_FITS[fit].neckDrop);
-  commit();
-  paint();
-  reshape();
-}, (name) => state.tee.neck === name, 'radio');
-$('necks').firstChild.textContent = 'Crew neck';
-$('necks').lastChild.textContent = 'V-neck';
+const same = (names) => Object.fromEntries(names.map((n) => [n, n]));
+const buildSurface = {};
+const fitNotes = {};
 
-const colour = $('colour');
-colour.addEventListener('input', () => { state.tee.colour = colour.value; garment.dress(state.tee); });
-colour.addEventListener('change', commit);
-for (const [name, c] of Object.entries(COLOURS)) {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.title = name;
-  b.setAttribute('aria-label', name);
-  b.style.background = c;
-  b.addEventListener('click', () => { state.tee.colour = c; garment.dress(state.tee); commit(); paint(); });
-  $('colours').append(b);
-  painters.add(() => b.setAttribute('aria-pressed', state.tee.colour === c));
+for (const g of NAMES) {
+  const spec = GARMENTS[g];
+  const item = () => state[g];
+  const button = el('button', { type: 'button', id: `tab-${g}`, textContent: spec.label });
+  button.setAttribute('role', 'tab');
+  button.setAttribute('aria-controls', `panel-${g}`);
+  $('tab-body').before(button);
+  const panel = el('section', { id: `panel-${g}` });
+  panel.setAttribute('role', 'tabpanel');
+  panel.setAttribute('aria-labelledby', `tab-${g}`);
+  const worn = el('input', { type: 'checkbox', id: `worn-${g}` });
+  const box = el('div', { id: `sections-${g}` });
+  panel.append(el('label', { className: 'switch' }, worn, ` Wear the ${spec.label.toLowerCase()}`), box);
+  $('panel-body').before(panel);
+  painters.add(() => { worn.checked = item().worn; });
+  worn.addEventListener('change', () => {
+    item().worn = worn.checked;
+    if (!worn.checked) views[g].set(null);
+    commit();
+    reshape();
+  });
+  const part = (name, open, hint) => section(box.id, name, open, hint);
+  const redress = () => views[g].dress(item());
+
+  // Fabric
+  const colour = el('input', { type: 'color', id: `colour-${g}` });
+  colour.addEventListener('input', () => { item().colour = colour.value; redress(); });
+  colour.addEventListener('change', commit);
+  painters.add(() => { colour.value = item().colour; });
+  const dots = el('div', { className: 'dots' });
+  for (const [name, c] of Object.entries(COLOURS)) {
+    const b = el('button', { type: 'button', title: name });
+    b.setAttribute('aria-label', name);
+    b.style.background = c;
+    b.addEventListener('click', () => { item().colour = c; redress(); commit(); paint(); });
+    painters.add(() => b.setAttribute('aria-pressed', item().colour === c));
+    dots.append(b);
+  }
+  const surface = el('div');
+  part('Fabric', true, () => item().fabric).append(
+    chips(same(spec.fabrics), (name) => {
+      Object.assign(item(), { fabric: name }, usual(name));
+      buildSurface[g]();
+      redress();
+      commit();
+      paint();
+      reshape();
+    }, (name) => item().fabric === name, true),
+    el('div', { className: 'colour' }, el('label', { htmlFor: colour.id, textContent: 'Colour' }), dots, colour),
+    surface
+  );
+  let rows = [];
+  buildSurface[g] = () => {
+    rows.forEach((q) => painters.delete(q.draw));
+    const start = { ...usual(item().fabric), heather: 0 };
+    rows = Object.entries(surfaceRange(item().fabric)).map(([k, m]) =>
+      slider({
+        key: `${g}.${k}`,
+        ...m,
+        unit: k === 'thickness' ? 'cm' : '',
+        get: () => item()[k],
+        set: (v) => (item()[k] = v),
+        original: () => start[k],
+        change: () => {
+          redress();
+          if (k === 'thickness') reshape();
+        },
+      })
+    );
+    surface.replaceChildren(...rows.map((q) => q.row));
+  };
+
+  // Fit
+  const matches = (name) => Object.entries(spec.fits[name]).every(([k, v]) => item()[k] === v);
+  fitNotes[g] = el('p', { className: 'note' });
+  part('Fit', true, () => Object.keys(spec.fits).find(matches) ?? 'Custom').append(
+    chips(same(Object.keys(spec.fits)), (name) => {
+      fits[g] = name;
+      Object.assign(item(), spec.fits[name]);
+      if (item().neck !== 'Crew') neckDefaults();
+      commit();
+      paint();
+      reshape();
+    }, matches),
+    fitNotes[g]
+  );
+
+  // Neckline: a V needs depth, and a roll needs height, to read as one.
+  const neckDefaults = () => {
+    const f = spec.fits[fits[g]];
+    item().neckDrop = item().neck === 'V' ? Math.max(f.neckDrop, 15) : f.neckDrop;
+    item().collar = item().neck === 'Roll' ? 7 : f.collar;
+  };
+  part('Neckline', false, () => spec.necks[item().neck]).append(
+    chips(spec.necks, (name) => {
+      if (item().neck === name) return;
+      item().neck = name;
+      neckDefaults();
+      commit();
+      paint();
+      reshape();
+    }, (name) => item().neck === name, true)
+  );
+
+  const hints = {
+    Body: () => `${cm(item().chest)} wide, ${cm(item().length)} long`,
+    'Shoulders and sleeves': () => `${cm(item().shoulder)}, ${cm(item().sleeve)}`,
+  };
+  for (const [k, m] of Object.entries(spec.measures))
+    part(m.group, false, hints[m.group]).append(
+      slider({ key: `${g}.${k}`, ...m, unit: 'cm', get: () => item()[k], set: (v) => (item()[k] = v), original: () => spec.fits[fits[g]][k], change: () => reshape() }).row
+    );
 }
-$('worn').addEventListener('change', () => {
-  state.tee.worn = $('worn').checked;
-  if (!state.tee.worn) garment.set(null);
-  commit();
-  reshape();
-});
 
 const type = $('m-type');
 type.addEventListener('input', () => { state.body.type = +type.value; reshape(); });
@@ -300,7 +356,7 @@ document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('clic
 
 const showTab = (name, focus) => {
   tab = name;
-  for (const t of ['tee', 'body']) {
+  for (const t of TABS) {
     $(`tab-${t}`).setAttribute('aria-selected', t === name);
     $(`tab-${t}`).tabIndex = t === name ? 0 : -1;
     $(`panel-${t}`).hidden = t !== name;
@@ -309,10 +365,13 @@ const showTab = (name, focus) => {
   if (focus) $(`tab-${name}`).focus();
   save();
 };
-for (const t of ['tee', 'body']) {
+TABS.forEach((t, i) => {
   $(`tab-${t}`).addEventListener('click', () => showTab(t));
-  $(`tab-${t}`).addEventListener('keydown', (e) => ['ArrowLeft', 'ArrowRight'].includes(e.key) && showTab(t === 'tee' ? 'body' : 'tee', true));
-}
+  $(`tab-${t}`).addEventListener('keydown', (e) => {
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (step) showTab(TABS[(i + step + TABS.length) % TABS.length], true);
+  });
+});
 
 const swatches = (id, set, name, apply) => {
   for (const [label, c] of Object.entries(set)) {
@@ -333,7 +392,7 @@ swatches('tones', TONES, 'tone', mannequin.setTone);
 swatches('drops', DROPS, 'drop', studio.setBackdrop);
 
 // ---- What the shape tells you ----
-function notes({ limits, measured, garment: g }) {
+function notes({ limits, measured, garments }) {
   const out = [];
   for (const [k, [lo, hi]] of Object.entries(limits)) {
     const v = state.body[k];
@@ -342,20 +401,20 @@ function notes({ limits, measured, garment: g }) {
   for (const [k, v] of Object.entries(measured))
     if (Math.abs(v - state.body[k]) > 1) out.push(`${MEASURES[k].label} comes out at ${Math.round(v)} cm with these other measurements.`);
   $('note').textContent = out.join(' ') || 'Drag a tape to reshape the body. Point at one to see where it is measured.';
-  if (!g) return;
-  const [where, spare] = g.fit.reduce((a, q) => (q[1] < a[1] ? q : a));
-  const need = Math.round(-spare);
-  $('fitnote').textContent =
-    need > 8 ? `Too small: it would have to stretch ${need} cm at the ${where}.`
-    : need > 0 ? `Stretches ${need} cm at the ${where}.`
-    : `Room to spare: ${g.fit.map(([n, v]) => `${n} ${Math.round(v)} cm`).join(', ')}.`;
+  for (const [g, shape] of Object.entries(garments)) {
+    const [where, spare] = shape.fit.reduce((a, q) => (q[1] < a[1] ? q : a));
+    const need = Math.round(-spare);
+    const over = NAMES.slice(0, NAMES.indexOf(g)).filter((k) => state[k].worn).map((k) => GARMENTS[k].label.toLowerCase());
+    fitNotes[g].textContent =
+      (need > 8 ? `Too small: it would have to stretch ${need} cm at the ${where}`
+      : need > 0 ? `Stretches ${need} cm at the ${where}`
+      : `Room to spare: ${shape.fit.map(([n, v]) => `${n} ${Math.round(v)} cm`).join(', ')}`) + (over.length ? `, over the ${over.join(' and ')}.` : '.');
+  }
 }
 
 function paint() {
   painters.forEach((f) => f());
   type.value = state.body.type;
-  colour.value = state.tee.colour;
-  $('worn').checked = state.tee.worn;
   $('undo').disabled = !past.length;
   $('redo').disabled = !future.length;
   document.querySelectorAll('[data-preset]').forEach((b) => {
@@ -364,7 +423,7 @@ function paint() {
   });
 }
 
-buildSurface();
+NAMES.forEach((g) => buildSurface[g]());
 paint();
 showTab(tab);
 reshape(true);

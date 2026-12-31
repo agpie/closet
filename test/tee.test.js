@@ -5,7 +5,10 @@ import { generate } from '../src/body/generate.js';
 import { distanceLookup } from '../src/body/mesher.js';
 import { buildBody } from '../src/body/body.js';
 import { FABRICS } from '../src/garment/fabrics.js';
-import { armClearance, TEE_DEFAULT, TEE_FITS, TEE_MEASURES } from '../src/garment/tee.js';
+import { GARMENTS } from '../src/garment/specs.js';
+import { armClearance } from '../src/garment/top.js';
+
+const { start: TEE_DEFAULT, fits: TEE_FITS, measures: TEE_MEASURES } = GARMENTS.tee;
 
 const tee = (more) => ({ ...TEE_DEFAULT, ...more });
 const cases = [
@@ -17,7 +20,7 @@ const cases = [
 
 for (const [name, body, t] of cases)
   test(`${name}: settled cloth stays outside the body and keeps its length`, () => {
-    const { garment: g } = generate(body, 'fine', t);
+    const { garments: { tee: g } } = generate(body, 'fine', { tee: t });
     assert.ok(g.positions.every(Number.isFinite));
     const b = buildBody({ ...body, armOut: armClearance(t, body) });
     const H = b.params.height;
@@ -38,13 +41,13 @@ test('every tee slider limit builds, on both bodies', () => {
   for (const body of Object.values(PRESETS))
     for (const [k, m] of Object.entries(TEE_MEASURES))
       for (const v of [m.min, m.max]) {
-        const { garment: g } = generate(body, 'coarse', tee({ [k]: v }));
+        const { garments: { tee: g } } = generate(body, 'coarse', { tee: tee({ [k]: v }) });
         assert.ok(g.positions.length > 9000 && g.positions.every(Number.isFinite), `${k} = ${v}`);
       }
 });
 
 test('spare cloth stays in the garment as folds instead of vanishing', () => {
-  const { garment: g } = generate(PRESETS.Masculine, 'fine', tee({ ...TEE_FITS.Oversized }));
+  const { garments: { tee: g } } = generate(PRESETS.Masculine, 'fine', { tee: tee({ ...TEE_FITS.Oversized }) });
   // Add up the cloth round the hem by walking its outer edge.
   let edge = 0;
   const seen = new Set();

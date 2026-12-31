@@ -155,6 +155,11 @@ function describe(p, s) {
     frame
   );
 
+  // Average arm radius a distance down from the shoulder (y is negative).
+  const armRadii = [[0.18, 5.2, as], [0.32, 4.75, as], [0.43, 4.4, as], [0.54, 4, as], [0.63, 4.2, as], [0.72, 3.9, as], [0.86, 2.9, lerp(as, aw, 0.6)], [0.96, 2.45, aw], [1.02, 2.4, aw]];
+  const armRadius = pchip(armRadii.map((q) => q[0]), armRadii.map((q) => q[1] * q[2]));
+  arm.radiusAt = (y) => armRadius(-y / A);
+
   // Leg, as a vertical tube with a gently curved centre line.
   const stance = lerp(9, 8.7, g) * lerp(u, Math.pow(s.hip, 0.7) * u, 0.6);
   // Fuller thighs sit further apart so they never merge.
