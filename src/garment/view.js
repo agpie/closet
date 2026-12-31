@@ -316,7 +316,7 @@ export function createGarment(studio, name, pictureOf) {
 
   return {
     decorate,
-    mesh,
+    parts: [mesh, buttons],
     set(data) {
       mesh.visible = !!data;
       buttons.visible = !!data;

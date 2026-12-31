@@ -1,33 +1,7 @@
 // Pictures the user adds: kept in this browser, and prepared for printing.
-const DB = 'closet-images';
+import { db, newId } from './db.js';
+
 const memory = new Map();
-let opening = null;
-
-const open = () =>
-  (opening ??= new Promise((done) => {
-    try {
-      const q = indexedDB.open(DB, 1);
-      q.onupgradeneeded = () => q.result.createObjectStore('images');
-      q.onsuccess = () => done(q.result);
-      q.onerror = () => done(null);
-    } catch {
-      done(null); // private windows: pictures last until the page closes
-    }
-  }));
-
-const run = async (mode, act) => {
-  const db = await open();
-  if (!db) return undefined;
-  return new Promise((done) => {
-    try {
-      const q = act(db.transaction('images', mode).objectStore('images'));
-      q.onsuccess = () => done(q.result);
-      q.onerror = () => done(undefined);
-    } catch {
-      done(undefined);
-    }
-  });
-};
 
 const canvasOf = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
 
@@ -51,16 +25,16 @@ export async function addImage(source, most = 1024) {
   const k = Math.min(1, most / Math.max(w, h));
   const c = canvasOf(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
   c.getContext('2d').drawImage(bitmap, 0, 0, c.width, c.height);
-  const id = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
+  const id = newId();
   memory.set(id, c);
   const blob = await new Promise((done) => c.toBlob(done, 'image/png'));
-  await run('readwrite', (s) => s.put(blob, id));
+  await db.put('images', id, blob);
   return id;
 }
 
 export async function getImage(id) {
   if (memory.has(id)) return memory.get(id);
-  const blob = await run('readonly', (s) => s.get(id));
+  const blob = await db.get('images', id);
   if (!(blob instanceof Blob)) return null;
   const bitmap = await createImageBitmap(blob).catch(() => null);
   if (!bitmap) return null;
@@ -70,10 +44,27 @@ export async function getImage(id) {
   return c;
 }
 
+// Backups carry pictures as text.
+export async function imageToText(id) {
+  return (await getImage(id))?.toDataURL('image/png') ?? null;
+}
+export async function imageFromText(id, text) {
+  const body = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(text)?.[1];
+  if (!body) return false;
+  const bytes = Uint8Array.from(atob(body), (c) => c.charCodeAt(0));
+  const blob = new Blob([bytes], { type: 'image/png' });
+  const bitmap = await createImageBitmap(blob).catch(() => null);
+  if (!bitmap) return false;
+  const c = canvasOf(bitmap.width, bitmap.height);
+  c.getContext('2d').drawImage(bitmap, 0, 0);
+  memory.set(id, c);
+  await db.put('images', id, blob);
+  return true;
+}
+
 // Drop stored pictures nothing refers to any more.
 export async function tidyImages(keep) {
-  const ids = (await run('readonly', (s) => s.getAllKeys())) ?? [];
-  for (const id of ids) if (!keep.has(id)) await run('readwrite', (s) => s.delete(id));
+  for (const id of await db.keys('images')) if (!keep.has(id)) await db.drop('images', id);
 }
 
 // Clear a plain background: start from the edges and spread through similar

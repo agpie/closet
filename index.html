@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Closet editor</title>
-<meta name="claude:search" content="A 3D clothing editor in a photo studio. Shape a mannequin to body measurements, then make a T-shirt, a knitted jumper, trousers and an open jacket from flat-lay measurements, with adjustable fit, neckline, fabric, colour and density, add logos and prints, see it all draped and layered, and save a studio picture. The first stage of a digital wardrobe, similar to a character creator.">
+<title>Closet</title>
+<meta name="claude:search" content="A 3D wardrobe in a photo studio. Shape a mannequin to body measurements, then make a T-shirt, a knitted jumper, trousers and an open jacket from flat-lay measurements, with adjustable fit, neckline, fabric, colour and density, add logos and prints, see it all draped and layered, and save a studio picture. Save clothes and outfits to a digital closet, similar to a character creator.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="src/style.css">
@@ -53,14 +53,39 @@
       <button type="button" id="shoot" class="go">Save picture</button>
       <button type="button" id="photodone">Done</button>
     </div>
+    <dialog id="ask"><p></p><div class="row"></div></dialog>
     <dialog id="result"><img alt="Your finished picture"><p>Right-click the picture to save it, or press and hold on a phone.</p><form method="dialog"><button>Close</button></form></dialog>
   </section>
   <aside aria-label="Editor">
     <header>
       <div class="tabs" role="tablist" aria-label="Edit">
+        <button type="button" role="tab" id="tab-closet" aria-controls="panel-closet">Closet</button>
         <button type="button" role="tab" id="tab-body" aria-controls="panel-body">Body</button>
       </div>
     </header>
+    <section id="panel-closet" role="tabpanel" aria-labelledby="tab-closet">
+      <div id="sheet" hidden></div>
+      <div id="home">
+      <div class="shelfhead"><h2>Outfits</h2><button type="button" id="saveoutfit">Save this outfit</button></div>
+      <p class="note" id="nooutfits" hidden>Nothing saved yet. Dress the mannequin, then save the whole look.</p>
+      <ul class="rail" id="rail"></ul>
+      <div class="shelfhead"><h2>Clothes</h2><span id="itemcount"></span></div>
+      <div id="empty" hidden>
+        <p>Your closet is empty. Design a piece in one of the tabs above and save it, or start with what the mannequin is wearing.</p>
+        <button type="button" id="saveworn" class="go">Save these clothes</button>
+      </div>
+      <div id="filters" hidden>
+        <div id="kinds" role="group" aria-label="Type"></div>
+        <div id="tints" class="dots" role="group" aria-label="Colour"></div>
+      </div>
+      <p class="note" id="noneleft" hidden>Nothing matches. Try another type or colour.</p>
+      <ul class="shelf" id="shelf"></ul>
+      <div class="backup">
+        <p class="note">Your closet lives in this browser. Back it up to keep it safe or move it to another computer.</p>
+        <div class="row"><button type="button" id="backup">Back up</button><label class="file"><input type="file" id="restore" accept=".json,application/json">Restore</label></div>
+      </div>
+      </div>
+    </section>
     <section id="panel-body" role="tabpanel" aria-labelledby="tab-body">
     <div class="presets" role="group" aria-label="Starting body">
       <button type="button" data-preset="Masculine">Masculine</button>

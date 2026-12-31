@@ -126,6 +126,7 @@ export function createMannequin(studio) {
 
   return {
     material,
+    parts: [group],
     set(data) {
       fill(body, data.body);
       fill(left, data.hand);

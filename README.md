@@ -1,6 +1,6 @@
 # closet
 
-A personal 3D wardrobe. Clothes will be made from adjustable blanks, then layered on a mannequin with your measurements. Everything is generated in code, with no AI and no 3D model files.
+A personal 3D wardrobe. Make clothes from adjustable blanks, save them to a closet, and layer them on a mannequin with your measurements. Everything is generated in code, with no AI and no 3D model files.
 
 ## Run it
 
@@ -48,6 +48,20 @@ checks that a tape measure round the generated body reads the size you asked for
 | `src/photo.js` | Photo mode |
 | `src/shaper.js` | Quick shapes while dragging, settled ones after |
 
+## How the closet works
+
+| File | Job |
+| --- | --- |
+| `src/closet.js` | Saved clothes and outfits, each item's details page, thumbnails, backups |
+| `src/garment/item.js` | One garment's settings, name, price and wears |
+| `src/colours.js` | Names colours, for naming and filtering |
+| `src/db.js` | Storage in this browser |
+| `src/files.js` | Saves files to your computer |
+
+A saved item is only its settings, so a backup is a small JSON file plus any pictures you added.
+
+## Notes
+
 Layers are built from the inside out: cloth sits at its own size, or just outside whatever is beneath it. Then each inner layer is pressed flat under the one above, and its hidden parts are removed.
 
 Lengths are centimetres: x to the mannequin's left, y up, z forward. Clothes use the same distance field to stay outside the body.
@@ -60,6 +74,6 @@ Lengths are centimetres: x to the mannequin's left, y up, z forward. Clothes use
 - [x] Trousers and tucking
 - [x] Open jacket
 - [x] More fabrics, logos, photo mode
-- [ ] Saved items and the closet
+- [x] Saved items and the closet
 
 Smaller improvements to come back to are in [LATER.md](LATER.md).

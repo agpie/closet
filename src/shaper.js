@@ -78,3 +78,28 @@ export function createShaper(onShape, onBusy) {
     },
   };
 }
+
+// One-off detailed shapes, made one at a time: used for thumbnails.
+export function createMaker() {
+  let worker = null;
+  let blocked = false;
+  let line = Promise.resolve();
+  const inline = async (params, clothes) => (await import('./body/generate.js')).generate(params, 'fine', clothes);
+  const once = (params, clothes) =>
+    new Promise((done) => {
+      if (blocked) return done(inline(params, clothes));
+      const give = () => {
+        blocked = true;
+        done(inline(params, clothes));
+      };
+      try {
+        worker ??= new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+        worker.onmessage = ({ data }) => done(data.result);
+        worker.onerror = give;
+        worker.postMessage({ params, clothes, quality: 'fine', turn: 0 });
+      } catch {
+        give();
+      }
+    });
+  return (params, clothes) => (line = line.catch(() => {}).then(() => once(params, clothes)));
+}
