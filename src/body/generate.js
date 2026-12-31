@@ -1,11 +1,23 @@
 // Measurements in, meshes out. Used by the worker and by the tests.
 import { buildBody, handParts } from './body.js';
 import { mesh } from './mesher.js';
+import { clothOf } from '../garment/fabrics.js';
+import { armClearance, makeTee } from '../garment/tee.js';
 
 const hands = {};
 const handMesh = (h) => (hands[h] ??= mesh(handParts(), { min: [-6, -20, -6], max: [5, 5, 8] }, h));
 
-export function generate(params, quality = 'fine') {
+let last = { key: '' };
+
+// tee is optional; without it you get the bare mannequin.
+export function generate(params, quality = 'fine', tee = null) {
+  const pose = { ...params, armOut: tee ? armClearance(tee, params) : 0 };
+  const key = quality + JSON.stringify(pose);
+  if (last.key !== key) last = { key, ...bodyOnly(pose, quality) };
+  return { ...last.out, garment: tee ? makeTee(tee, last.b, clothOf(tee), quality) : null };
+}
+
+function bodyOnly(params, quality) {
   const fine = quality === 'fine';
   const b = buildBody(params);
   const H = b.params.height;
@@ -21,7 +33,7 @@ export function generate(params, quality = 'fine') {
   const { height, shoulder } = b.params;
   const elbow = b.frame.toWorld(0, -b.arm.length * 0.54, 0);
   const top = b.frame.toWorld(1.5, 2, 0);
-  return {
+  const out = {
     body,
     hand,
     measured: Object.fromEntries(Object.entries(b.tape).map(([k, t]) => [k, t.length])),
@@ -35,4 +47,5 @@ export function generate(params, quality = 'fine') {
     },
     limits: { inseam: [H * 0.4, H * 0.51], arm: [H * 0.29, H * 0.4] },
   };
+  return { b, out };
 }

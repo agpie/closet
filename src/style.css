@@ -34,7 +34,24 @@ fieldset input:focus-visible + span { outline: 3px solid var(--tape); outline-of
 
 aside { overflow-y: auto; padding: 22px 24px; border-left: 1px solid var(--line); }
 header { display: flex; align-items: center; justify-content: space-between; }
-h1 { margin: 0; font-size: 30px; line-height: 1.05; font-weight: 600; letter-spacing: -.015em; }
+h2 { margin: 22px 0 8px; font-size: 20px; line-height: 1.1; font-weight: 600; letter-spacing: -.01em; }
+[hidden] { display: none !important; }
+.tabs { display: flex; gap: 18px; }
+.tabs button { border: 0; background: none; padding: 0; min-height: 44px; font-size: 28px; line-height: 1; font-weight: 600; letter-spacing: -.015em; color: #a3a196; }
+.tabs button:hover { color: var(--ink); }
+.tabs button[aria-selected="true"] { color: var(--ink); box-shadow: inset 0 -5px 0 var(--tape); }
+.switch { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 8px; font-weight: 500; cursor: pointer; }
+.switch input { width: 20px; height: 20px; margin: 0; accent-color: var(--ink); }
+.chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 6px; margin-bottom: 10px; }
+.chips button { min-height: 40px; padding: 0 8px; border: 1px solid var(--line); background: none; border-radius: 4px; font-weight: 500; }
+.chips button:hover { border-color: var(--ink); }
+.chips button[aria-pressed="true"], .chips button[aria-checked="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.colour { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.colour > label { font-weight: 600; margin-right: auto; }
+.dots { display: flex; gap: 6px; }
+.dots button { width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 1px solid rgb(0 0 0 / .25); }
+.dots button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--ink); }
+input[type="color"] { width: 44px; height: 32px; padding: 2px; border: 1px solid var(--ink); border-radius: 4px; background: #fff; cursor: pointer; }
 .history button { border: 0; background: none; min-height: 44px; padding: 0 8px; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
 .history button:disabled { color: #a3a196; text-decoration: none; cursor: default; }
 .presets { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 14px 0 16px; }
@@ -46,7 +63,7 @@ h1 { margin: 0; font-size: 30px; line-height: 1.05; font-weight: 600; letter-spa
 
 .m { display: grid; grid-template-columns: 1fr auto auto; align-items: center; column-gap: 8px; padding: 9px 0 3px; }
 .m label { font-weight: 600; }
-.m .num { display: flex; align-items: baseline; gap: 4px; color: var(--soft); }
+.m .num { white-space: nowrap; display: flex; align-items: baseline; gap: 4px; color: var(--soft); }
 .m input[type="number"] { width: 62px; height: 32px; text-align: right; border: 1px solid transparent; border-radius: 3px; background: none; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink); appearance: textfield; }
 .m input[type="number"]::-webkit-inner-spin-button { display: none; }
 .m input[type="number"]:hover, .m input[type="number"]:focus { border-color: var(--ink); background: #fff; }

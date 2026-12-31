@@ -39,7 +39,7 @@ function hull(points) {
 const perimeter = (h) => h.reduce((s, a, i) => s + Math.hypot(a[0] - h[(i + 1) % h.length][0], a[1] - h[(i + 1) % h.length][1]), 0);
 
 // Horizontal outline of a field at height y, found by marching out from (cx, cz).
-function outline(f, y, cx, cz, whole, n = 40) {
+export function outline(f, y, cx, cz, whole, n = 40) {
   const pts = [];
   const span = whole ? Math.PI : 2 * Math.PI;
   for (let i = 0; i < n + (whole ? 1 : 0); i++) {
@@ -115,8 +115,8 @@ function describe(p, s) {
   // Arm: a tilted tube with a slight forward bend at the elbow.
   const sw = p.shoulder / 2;
   const joint = [sw - 3.4 * u, shoulderY - 4 * u, -2 * u];
-  const angle = lerp(0.215, 0.235, g) + 0.25 * Math.max(0, p.chest / 98 - 1, p.waist / 82 - 1.1, p.hip / 97 - 1); // clear a fuller body
-  const arm = { origin: joint, angle, length: clamp(p.arm, H * 0.29, H * 0.4) + 1.5 };
+  const angle = Math.max(p.armOut ?? 0, lerp(0.27, 0.28, g) + 0.2 * Math.max(0, p.chest / 98 - 1, p.waist / 82 - 1.1, p.hip / 97 - 1)); // clear a fuller body
+  const arm = { origin: joint, angle, radius: 4.8 * u * Math.pow(s.chest, 0.6) * lerp(1, 0.86, g), length: clamp(p.arm, H * 0.29, H * 0.4) + 1.5 };
   const ca = Math.cos(angle);
   const sa = Math.sin(angle);
   const frame = {
@@ -250,10 +250,13 @@ function describe(p, s) {
     add(footBlob(0.2, 1.7, 11.4, 4.6, 1.9, 4), 1.8),
     ...toes.map(([x, z0, z1, r0, r1], i) => add(capsule(F(x * 0.94, 1.35, z0 - 1.5), F(x, i ? 0.85 : 1.05, z1), r0 * fs, r1 * fs), i ? 0.45 : 0.7)),
   ];
+  // What clothes rest on: the same body without its fine hollows and ridges.
+  const underTorso = trunk.filter((q) => !q.cut).slice(0, -2);
+  const underArm = limbs.slice(0, 2);
   const headParts = head(H, headH, g, u, add, cut);
   const floor = cut((x, y) => y, 0.6);
 
-  return { parts: [...trunk, ...headParts, ...limbs, floor], trunk, neck, headParts, limbs, mark, arm, frame, stance, spread, u, g, headH, handScale: aw * Math.pow(u, 0.4), bend, widthA, legParts: [add(legTube, 3)] };
+  return { parts: [...trunk, ...headParts, ...limbs, floor], trunk, neck, underTorso, underArm, headParts, limbs, mark, arm, frame, stance, spread, u, g, headH, handScale: aw * Math.pow(u, 0.4), bend, widthA, legParts: [add(legTube, 3)] };
 }
 
 // An abstract shop-mannequin head: true proportions, no features.

@@ -4,8 +4,9 @@ import { combine, localParts } from './field.js';
 
 const B = 4; // cells per block side
 
+// Fill a grid with distances: exact near the surface, approximate elsewhere.
 // box: { min:[x,y,z], max:[x,y,z] }. With mirror=true only x >= 0 is computed.
-export function mesh(parts, box, h, mirror = false) {
+function sample(parts, box, h, mirror) {
   const ox = mirror ? -h / 2 : box.min[0];
   const [oy, oz] = [box.min[1], box.min[2]];
   const blocks = [box.max[0] - ox, box.max[1] - oy, box.max[2] - oz].map((v) => Math.ceil(v / h / B) + 1);
@@ -41,6 +42,46 @@ export function mesh(parts, box, h, mirror = false) {
           }
       }
 
+  return { grid, active, ox, oy, oz, nx, ny, nz, sx, sy, sz };
+}
+
+// A fast distance lookup for collisions, symmetrical in x.
+// Returns the distance and writes the outward direction into `out`.
+export function distanceLookup(parts, box, h) {
+  const { grid, ox, oy, oz, nx, ny, nz, sy, sz } = sample(parts, box, h, true);
+  return (x, y, z, out) => {
+    const flip = x < 0 ? -1 : 1;
+    const gx = (x * flip - ox) / h;
+    const gy = (y - oy) / h;
+    const gz = (z - oz) / h;
+    if (gx < 0 || gy < 0 || gz < 0 || gx >= nx - 2 || gy >= ny - 2 || gz >= nz - 2) return 99;
+    const i = gx | 0;
+    const j = gy | 0;
+    const k = gz | 0;
+    const u = gx - i;
+    const v = gy - j;
+    const w = gz - k;
+    const o = i + j * sy + k * sz;
+    const a = grid[o], b = grid[o + 1], c = grid[o + sy], d = grid[o + sy + 1];
+    const e = grid[o + sz], f = grid[o + sz + 1], g = grid[o + sz + sy], q = grid[o + sz + sy + 1];
+    const ab = a + (b - a) * u, cd = c + (d - c) * u, ef = e + (f - e) * u, gq = g + (q - g) * u;
+    const lo = ab + (cd - ab) * v;
+    const hi = ef + (gq - ef) * v;
+    if (out) {
+      const dx = ((b - a) * (1 - v) + (d - c) * v) * (1 - w) + ((f - e) * (1 - v) + (q - g) * v) * w;
+      const dy = (cd - ab) * (1 - w) + (gq - ef) * w;
+      const dz = hi - lo;
+      const l = Math.hypot(dx, dy, dz) || 1;
+      out[0] = (dx / l) * flip;
+      out[1] = dy / l;
+      out[2] = dz / l;
+    }
+    return lo + (hi - lo) * w;
+  };
+}
+
+export function mesh(parts, box, h, mirror = false) {
+  const { grid, active, ox, oy, oz, nx, ny, nz, sx, sy, sz } = sample(parts, box, h, mirror);
   const cellVertex = new Int32Array(nx * ny * nz).fill(-1);
   const pos = [];
   const nor = [];

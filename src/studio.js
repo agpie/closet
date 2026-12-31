@@ -26,15 +26,16 @@ export function createStudio(canvas) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate = false;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMapping = THREE.NoToneMapping; // the output pass below rolls off highlights only
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#8b9298');
-  const camera = new THREE.PerspectiveCamera(22, 1, 50, 4000);
+  const camera = new THREE.PerspectiveCamera(22, 1, 6, 3000);
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
   controls.dampingFactor = 0.12;
-  controls.minDistance = 90;
+  controls.minDistance = 24;
+  controls.zoomToCursor = true;
   controls.maxDistance = 1100;
   controls.maxPolarAngle = Math.PI * 0.53;
   controls.zoomSpeed = 0.8;
@@ -123,8 +124,12 @@ export function createStudio(canvas) {
       float n(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       void main(){
         vec2 c = vUv - .5;
-        gl_FragColor = vec4(texture2D(a, vUv).rgb * (1. - dot(c, c) * .32), 1.);
-        #include <tonemapping_fragment>
+        // Colours pass through unchanged so clothes match what was picked;
+        // only bright highlights are compressed.
+        vec3 v = texture2D(a, vUv).rgb * (1.12 - dot(c, c) * .34);
+        float peak = max(v.r, max(v.g, v.b));
+        if (peak > .72) { float soft = 1. - .28 * .28 / (peak - .44); v *= soft / peak; }
+        gl_FragColor = vec4(v, 1.);
         #include <colorspace_fragment>
         gl_FragColor.rgb += (n(gl_FragCoord.xy) - .5) / 255.;
       }`,

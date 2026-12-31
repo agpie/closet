@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Closet mannequin</title>
-<meta name="claude:search" content="A 3D dress form in a photo studio, shaped by body measurements. Drag tape-measure sliders for height, chest, waist, hips and more to reshape a realistic mannequin generated in code, and turn it to see every side. The first stage of a digital wardrobe, similar to a character creator.">
+<title>Closet editor</title>
+<meta name="claude:search" content="A 3D clothing editor in a photo studio. Shape a mannequin to body measurements, then make a T-shirt from flat-lay measurements with adjustable fit, neckline, knit or woven fabric, colour and density, and see it draped. The first stage of a digital wardrobe, similar to a character creator.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="src/style.css">
@@ -18,7 +18,7 @@
 <main>
   <section class="stage" aria-label="Mannequin">
     <canvas id="view" aria-label="3D mannequin. Drag to turn, scroll to zoom."></canvas>
-    <p id="status" role="status">Building the mannequin</p>
+    <p id="status" role="status">Getting dressed</p>
     <div class="views" role="group" aria-label="Camera view">
       <button type="button" data-view="front">Front</button>
       <button type="button" data-view="side">Side</button>
@@ -29,14 +29,34 @@
       <fieldset id="drops"><legend>Backdrop</legend></fieldset>
     </div>
   </section>
-  <aside aria-label="Measurements">
+  <aside aria-label="Editor">
     <header>
-      <h1>Mannequin</h1>
+      <div class="tabs" role="tablist" aria-label="Edit">
+        <button type="button" role="tab" id="tab-tee" aria-controls="panel-tee">Tee</button>
+        <button type="button" role="tab" id="tab-body" aria-controls="panel-body">Body</button>
+      </div>
       <div class="history">
         <button type="button" id="undo" disabled>Undo</button>
         <button type="button" id="redo" disabled>Redo</button>
       </div>
     </header>
+    <section id="panel-tee" role="tabpanel" aria-labelledby="tab-tee">
+      <label class="switch"><input type="checkbox" id="worn"> <span>Wear the tee</span></label>
+      <h2>Fabric</h2>
+      <div class="chips" id="fabrics" role="radiogroup" aria-label="Fabric"></div>
+      <div class="colour">
+        <label for="colour">Colour</label>
+        <div class="dots" id="colours" role="group" aria-label="Suggested colours"></div>
+        <input type="color" id="colour">
+      </div>
+      <div id="surface"></div>
+      <h2>Fit</h2>
+      <div class="chips" id="fits" role="group" aria-label="Fit"></div>
+      <p class="note" id="fitnote"></p>
+      <div class="chips" id="necks" role="radiogroup" aria-label="Neckline"></div>
+      <div id="teesizes"></div>
+    </section>
+    <section id="panel-body" role="tabpanel" aria-labelledby="tab-body">
     <div class="presets" role="group" aria-label="Starting body">
       <button type="button" data-preset="Masculine">Masculine</button>
       <button type="button" data-preset="Feminine">Feminine</button>
@@ -48,6 +68,7 @@
     </div>
     <form id="measures" autocomplete="off"></form>
     <p class="note" id="note"></p>
+    </section>
   </aside>
 </main>
 <script type="module" src="src/main.js"></script>
