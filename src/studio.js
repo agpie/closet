@@ -305,12 +305,77 @@ export function createStudio(canvas) {
     }
   };
 
+  // A small cut-out picture of chosen parts, made between live frames without
+  // disturbing them. `box` is { min, max } in centimetres.
+  let snapping = Promise.resolve();
+  const snapNow = async (parts, { width, height, box, azimuth = 0.32, samples = 48 }) => {
+    while (shooting) await new Promise((done) => setTimeout(done, 200));
+    const cam = new THREE.PerspectiveCamera(16, width / height, 6, 4000);
+    const [hx, hy, hz] = [0, 1, 2].map((i) => (box.max[i] - box.min[i]) / 2);
+    const mid = new THREE.Vector3(...[0, 1, 2].map((i) => (box.max[i] + box.min[i]) / 2));
+    const half = Math.tan(THREE.MathUtils.degToRad(8));
+    const across2 = hx * Math.cos(azimuth) + hz * Math.sin(azimuth);
+    const d = Math.max(hy / half, across2 / (half * cam.aspect)) * 1.06 + hz;
+    cam.position.setFromSphericalCoords(d, Math.PI * 0.485, azimuth).add(mid);
+    cam.lookAt(mid);
+    const own = new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType, samples: 4 });
+    let [a, b] = [new THREE.WebGLRenderTarget(width, height, opts), new THREE.WebGLRenderTarget(width, height, opts)];
+    const wanted = new Set(parts);
+    for (let k = 1; k <= samples; ) {
+      // Show only these parts, for a few samples, then put everything back.
+      const others = scene.children.filter((o) => (o.isMesh || o.isGroup) && !wanted.has(o)).map((o) => [o, o.visible]);
+      const mine = parts.map((o) => [o, o.visible]);
+      const backdrop = scene.background;
+      others.forEach(([o]) => { o.visible = false; });
+      mine.forEach(([o]) => { o.visible = true; });
+      scene.background = null;
+      const stop = performance.now() + 14;
+      do {
+        placeLights(k);
+        cam.setViewOffset(width, height, halton(k, 2) - 0.5, halton(k, 3) - 0.5, width, height);
+        renderer.setRenderTarget(own);
+        renderer.render(scene, cam);
+        mixMat.uniforms.a.value = a.texture;
+        mixMat.uniforms.b.value = own.texture;
+        mixMat.uniforms.w.value = 1 / k;
+        pass(mixMat, b);
+        [a, b] = [b, a];
+        k++;
+      } while (k <= samples && performance.now() < stop);
+      scene.background = backdrop;
+      [...others, ...mine].forEach(([o, v]) => { o.visible = v; });
+      renderer.setRenderTarget(null);
+      if (k <= samples) await new Promise((done) => setTimeout(done, 0));
+    }
+    const px = new Float32Array(width * height * 4);
+    renderer.readRenderTargetPixels(a, 0, 0, width, height, px);
+    [own, a, b].forEach((t) => t.dispose());
+    const c = Object.assign(document.createElement('canvas'), { width, height });
+    const image = c.getContext('2d').createImageData(width, height);
+    const toScreen = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++) {
+        const i = ((height - 1 - y) * width + x) * 4;
+        const o = (y * width + x) * 4;
+        const cover = Math.min(1, px[i + 3]);
+        if (cover < 0.004) continue;
+        const v = [0, 1, 2].map((q) => (px[i + q] / cover) * 1.1);
+        const peak = Math.max(...v);
+        const soft = peak > 0.72 ? (1 - 0.0784 / (peak - 0.44)) / peak : 1;
+        for (let q = 0; q < 3; q++) image.data[o + q] = toScreen(Math.max(0, v[q] * soft)) * 255;
+        image.data[o + 3] = cover * 255;
+      }
+    c.getContext('2d').putImageData(image, 0, 0);
+    return c;
+  };
+  const snap = (parts, options) => (snapping = snapping.catch(() => {}).then(() => snapNow(parts, options)));
+
   // What is under a point of the view (0..1 across and down)?
   const ray = new THREE.Raycaster();
   const pick = (fx, fy) => {
     camera.clearViewOffset();
     ray.setFromCamera(new THREE.Vector2(fx * 2 - 1, 1 - fy * 2), camera);
-    return ray.intersectObjects(scene.children, true).find((q) => q.object !== floor && q.object.visible)?.point ?? null;
+    return ray.intersectObjects(scene.children, true).find((q) => q.object !== floor && q.object.visible && q.object.parent.visible)?.point ?? null;
   };
 
   let last = performance.now();
@@ -344,6 +409,7 @@ export function createStudio(canvas) {
     look,
     step: frame,
     shoot,
+    snap,
     pick,
     frameFor,
     fitFrame,

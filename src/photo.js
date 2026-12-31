@@ -1,4 +1,6 @@
 // Photo mode: frame a shot, choose the blur, and save a large clean picture.
+import { saveFile } from './files.js';
+
 const $ = (id) => document.getElementById(id);
 
 export function createPhotoMode(studio, say) {
@@ -9,8 +11,6 @@ export function createPhotoMode(studio, say) {
   let on = false;
   let busy = false;
   let goBack = null;
-  // Embedded previews hand files over their own way; elsewhere a link will do.
-  const viewer = window.claude?.use ? window.claude.use('downloads').catch(() => null) : null;
 
   const outline = () => {
     if (!on) return;
@@ -68,20 +68,7 @@ export function createPhotoMode(studio, say) {
     try {
       const blob = await studio.shoot({ aspect, cutout: $('cutout').checked, progress: (f) => say(`Developing ${Math.round(f * 100)}%`) });
       say('');
-      const name = 'outfit.png';
-      if (viewer) {
-        const downloads = await Promise.race([viewer, new Promise((done) => setTimeout(() => done(null), 1500))]);
-        if (!downloads) return fallback(blob);
-        try {
-          await downloads.save({ filename: name, data: blob });
-        } catch {
-          fallback(blob);
-        }
-        return;
-      }
-      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      if (!(await saveFile(blob, 'outfit.png'))) fallback(blob);
     } catch {
       say('The picture could not be made. Try again, or close other tabs to free memory.');
     } finally {

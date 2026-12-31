@@ -1,13 +1,15 @@
 import { DEFAULTS, MEASURES, PRESETS } from './body/body.js';
-import { checkGraphic, FINISHES, GRAPHIC, MOST, newGraphic, PLACES } from './garment/graphics.js';
+import { createCloset } from './closet.js';
+import { inRange, readGarment, surfaceRange, usual, usualFit } from './garment/item.js';
+import { FINISHES, GRAPHIC, MOST, newGraphic, PLACES } from './garment/graphics.js';
 import { layerOrder } from './garment/order.js';
 import { FABRICS } from './garment/fabrics.js';
 import { GARMENTS } from './garment/specs.js';
 import { createGarment } from './garment/view.js';
-import { addImage, getImage, preparedImage, tidyImages } from './images.js';
+import { addImage, getImage, preparedImage } from './images.js';
 import { createMannequin } from './mannequin.js';
 import { createPhotoMode } from './photo.js';
-import { createShaper } from './shaper.js';
+import { createMaker, createShaper } from './shaper.js';
 import { createStudio, VIEWS } from './studio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -26,13 +28,6 @@ const read = () => {
   }
 };
 const saved = read();
-const inRange = (v, r, def) => (Number.isFinite(v) ? Math.min(r.max, Math.max(r.min, v)) : def);
-const surfaceRange = (fabric) => ({
-  density: { label: `${FABRICS[fabric].unit[0].toUpperCase()}${FABRICS[fabric].unit.slice(1)} per cm`, min: FABRICS[fabric].density[0], max: FABRICS[fabric].density[1], step: 0.1 },
-  thickness: { label: 'Thickness', min: 0.05, max: 0.35, step: 0.01 },
-  fuzz: { label: 'Softness', min: 0, max: 1, step: 0.01 },
-  heather: { label: FABRICS[fabric].denim ? 'Fading' : 'Marl', min: 0, max: 1, step: 0.01 },
-});
 const NAMES = Object.keys(GARMENTS);
 const state = {
   body: { ...DEFAULTS },
@@ -40,29 +35,17 @@ const state = {
   drop: DROPS[saved.drop] ? saved.drop : 'Slate',
 };
 for (const k of Object.keys(DEFAULTS)) state.body[k] = inRange(saved.body?.[k], k === 'type' ? { min: 0, max: 1 } : MEASURES[k], state.body[k]);
-const usual = (fabric) => ({ density: FABRICS[fabric].density[2], thickness: FABRICS[fabric].thickness, fuzz: FABRICS[fabric].fuzz, heather: FABRICS[fabric].denim ? 0.3 : 0 });
 const fits = {};
 for (const g of NAMES) {
-  const spec = GARMENTS[g];
-  const item = (state[g] = { ...spec.start, worn: true, art: [], photo: null });
   const old = saved[g];
+  state[g] = { ...readGarment(g, old), worn: old?.worn !== false, tucked: old?.tucked === true, item: typeof old?.item === 'string' ? old.item : null };
   // The tee's fit used to be saved on its own.
-  const fit = saved.fits?.[g] ?? (g === 'tee' ? saved.fit : null);
-  fits[g] = Object.hasOwn(spec.fits, fit ?? '') ? fit : spec.usualFit ?? 'Regular';
-  if (!old || typeof old !== 'object') continue;
-  if (spec.fabrics.includes(old.fabric)) Object.assign(item, { fabric: old.fabric }, usual(old.fabric));
-  for (const [k, q] of Object.entries({ ...spec.measures, ...surfaceRange(item.fabric) })) item[k] = inRange(old[k], q, item[k]);
-  for (const [k, c] of Object.entries(spec.choices ?? {})) if (Object.hasOwn(c.options, old[k] ?? '')) item[k] = old[k];
-  item.tucked = old.tucked === true;
-  if (Array.isArray(old.art)) item.art = old.art.map((a) => checkGraphic(g, a)).filter(Boolean).slice(0, MOST);
-  if (typeof old.photo === 'string') item.photo = old.photo;
-  if (/^#[0-9a-f]{6}$/i.test(old.colour)) item.colour = old.colour;
-  item.worn = old.worn !== false;
+  fits[g] = usualFit(g, saved.fits?.[g] ?? (g === 'tee' ? saved.fit : null));
 }
 // "Reset" returns a measurement to the last starting point chosen.
 let base = PRESETS[saved.base] ? saved.base : 'Masculine';
-const TABS = [...NAMES, 'body'];
-let tab = TABS.includes(saved.tab) ? saved.tab : NAMES[NAMES.length - 1];
+const TABS = ['closet', ...NAMES, 'body'];
+let tab = TABS.includes(saved.tab) ? saved.tab : 'closet';
 const save = () => {
   try {
     localStorage.setItem(STORE, JSON.stringify({ ...state, base, fits, tab, folded }));
@@ -89,19 +72,23 @@ const dress = (g) => {
 NAMES.forEach(dress);
 
 let shown = false;
+let closet = null;
 const shaper = createShaper(
   (r, settled) => {
     mannequin.set(r);
     NAMES.forEach((g) => views[g].set(r.garments[g]));
     shown = true;
     if (settled) notes(r);
+    closet?.settled(settled);
   },
   (busy) => {
     status.textContent = !busy ? '' : !shown ? 'Getting dressed' : NAMES.some((g) => state[g].worn) ? 'Settling the fabric' : '';
   }
 );
-const reshape = (now) =>
+const reshape = (now) => {
+  closet?.settled(false);
   shaper.request(state.body, Object.fromEntries(NAMES.filter((g) => state[g].worn).map((g) => [g, state[g]])), now);
+};
 
 // ---- Undo ----
 const past = [];
@@ -118,6 +105,13 @@ const commit = () => {
   paint();
   save();
 };
+// Replace a whole garment and refresh everything that shows it.
+const swapIn = (g, item) => {
+  state[g] = item;
+  dress(g);
+  buildSurface[g]();
+  buildArt[g]();
+};
 const travel = (from, to) => {
   if (!from.length) return;
   to.push(before);
@@ -126,12 +120,7 @@ const travel = (from, to) => {
   state.body = s.body;
   base = s.base;
   Object.assign(fits, s.fits);
-  for (const g of NAMES) {
-    state[g] = s[g];
-    dress(g);
-    buildSurface[g]();
-    buildArt[g]();
-  }
+  for (const g of NAMES) swapIn(g, s[g]);
   paint();
   save();
   reshape();
@@ -258,6 +247,7 @@ const fileButton = (label, use) => {
 };
 const fitNotes = {};
 const addTo = {};
+const closetBar = {};
 
 for (const g of NAMES) {
   const spec = GARMENTS[g];
@@ -291,7 +281,7 @@ for (const g of NAMES) {
       tuckRow.hidden = !NAMES.some((k) => GARMENTS[k].bottom && state[k].worn) || !item().worn;
     });
   }
-  panel.append(el('label', { className: 'switch' }, worn, ` Wear the ${spec.label.toLowerCase()}`), ...(spec.bottom || spec.outer ? [] : [tuckRow]), box);
+  panel.append(closetBar[g] = el('div', { className: 'item' }), el('label', { className: 'switch' }, worn, ` Wear the ${spec.label.toLowerCase()}`), ...(spec.bottom || spec.outer ? [] : [tuckRow]), box);
   $('panel-body').before(panel);
   painters.add(() => { worn.checked = item().worn; });
   worn.addEventListener('change', () => {
@@ -529,7 +519,7 @@ const setRefMode = (mode) => {
   $('refhint').textContent = { pick: 'Click the cloth, away from shadows and shine.', crop: 'Drag a box round the logo.' }[refMode] ?? '';
 };
 const showRef = async () => {
-  const id = tab === 'body' ? null : state[tab].photo;
+  const id = NAMES.includes(tab) ? state[tab].photo : null;
   if (id === refId && !ref.hidden === !!id) return;
   refId = id;
   if (refMode) setRefMode(refMode);
@@ -676,5 +666,44 @@ showTab(tab);
 reshape(true);
 createPhotoMode(studio, say);
 
-// Forget pictures that no garment uses. Undo starts afresh on each visit.
-tidyImages(new Set(NAMES.flatMap((g) => [state[g].photo, ...state[g].art.map((a) => a.img)]).filter(Boolean)));
+closet = createCloset({
+  names: NAMES,
+  state,
+  fits,
+  studio,
+  bars: closetBar,
+  painters,
+  say,
+  el,
+  figure: () => [...mannequin.parts, ...NAMES.filter((g) => state[g].worn).flatMap((g) => views[g].parts)],
+  ghost: (g) => createGarment(studio, g, preparedImage),
+  make: createMaker(),
+  edit: (g) => showTab(g, true),
+  // Put on a set of garments: { tee: { item, fit }, jumper: null, ... }
+  wear(next) {
+    for (const [g, v] of Object.entries(next)) {
+      if (v) {
+        fits[g] = usualFit(g, v.fit);
+        swapIn(g, v.item);
+      } else {
+        state[g].worn = false;
+        views[g].set(null);
+      }
+    }
+    commit();
+    paint();
+    reshape();
+  },
+  touch() {
+    commit();
+    paint();
+    save();
+  },
+  setBody(body) {
+    for (const k of Object.keys(DEFAULTS)) state.body[k] = inRange(body?.[k], k === 'type' ? { min: 0, max: 1 } : MEASURES[k], state.body[k]);
+    commit();
+    paint();
+    reshape();
+  },
+});
+paint();
