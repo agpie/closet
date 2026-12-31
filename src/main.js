@@ -678,7 +678,7 @@ closet = createCloset({
   figure: () => [...mannequin.parts, ...NAMES.filter((g) => state[g].worn).flatMap((g) => views[g].parts)],
   ghost: (g) => createGarment(studio, g, preparedImage),
   make: createMaker(),
-  edit: (g) => showTab(g, true),
+  show: (name) => showTab(name, true),
   // Put on a set of garments: { tee: { item, fit }, jumper: null, ... }
   wear(next) {
     for (const [g, v] of Object.entries(next)) {

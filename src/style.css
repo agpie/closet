@@ -192,3 +192,34 @@ li:hover .acts, li:focus-within .acts, .pick[aria-pressed="true"] ~ .acts { opac
 #ask p { margin: 4px 0 16px; }
 #ask .row { flex-wrap: wrap; gap: 8px; }
 .item .row button { font-size: 15px; padding: 0 10px; }
+
+/* One piece: details and editor */
+.pages { display: grid; grid-template-columns: 1fr 1fr; margin: 10px 0 14px; border: 1px solid var(--ink); border-radius: 4px; overflow: hidden; }
+.item .pages { margin-top: 0; }
+.pages button, .item .pages button { min-height: 40px; border: 0; border-radius: 0; background: none; font-size: 16px; font-weight: 600; }
+.pages button:hover { background: var(--tape); }
+.pages button[aria-current], .item .pages button[aria-current] { background: var(--ink); color: #fff; }
+.pages button:focus-visible { outline-offset: -4px; }
+.back { border: 0; background: none; padding: 0; min-height: 40px; margin-top: 6px; font-size: 14px; color: var(--soft); text-decoration: underline; text-underline-offset: 3px; }
+.back:hover { color: var(--ink); }
+#sheet .top { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 18px; align-items: start; }
+#sheet h2 { margin: 0; font-size: 20px; line-height: 1.2; font-weight: 600; letter-spacing: -.01em; overflow-wrap: anywhere; }
+#sheet h3 { margin: 26px 0 4px; font-size: 16px; font-weight: 600; }
+.portrait canvas { display: block; width: 100%; aspect-ratio: 1; background: #e6e5e0; border-radius: 4px; }
+.wears { display: flex; align-items: baseline; gap: 6px; margin: 8px 0 0; }
+.wears input { width: 72px; height: 44px; padding: 0 8px; border: 1px solid var(--line); border-radius: 4px; background: #fff; font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#sheet .top .note { min-height: 0; margin: 6px 0 10px; }
+#sheet button:not(.back, .pages button) { min-height: 40px; padding: 0 12px; border: 1px solid var(--ink); background: none; border-radius: 4px; font-size: 15px; font-weight: 500; }
+#sheet button:not(.back, .pages button):hover { background: var(--tape); }
+#sheet .top button[aria-pressed="true"] { background: var(--tape); }
+.fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 10px; margin-top: 20px; }
+.field label { display: block; margin-bottom: 4px; font-size: 14px; color: var(--soft); }
+.field input { width: 100%; height: 42px; padding: 0 10px; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
+.field input:hover, .field input:focus, .wears input:hover, .wears input:focus { border-color: var(--ink); }
+.each { margin: 12px 0 0; }
+#sheet dl { margin: 0; }
+#sheet dl div { display: flex; justify-content: space-between; gap: 16px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+#sheet dt { color: var(--soft); }
+#sheet dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; }
+#sheet dd i { display: inline-block; width: 14px; height: 14px; margin-right: 7px; border-radius: 50%; vertical-align: -2px; box-shadow: inset 0 0 0 1px #0002; }
+#sheet > .row { margin-top: 24px; flex-wrap: wrap; gap: 6px; }

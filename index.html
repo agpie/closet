@@ -64,6 +64,8 @@
       </div>
     </header>
     <section id="panel-closet" role="tabpanel" aria-labelledby="tab-closet">
+      <div id="sheet" hidden></div>
+      <div id="home">
       <div class="shelfhead"><h2>Outfits</h2><button type="button" id="saveoutfit">Save this outfit</button></div>
       <p class="note" id="nooutfits" hidden>Nothing saved yet. Dress the mannequin, then save the whole look.</p>
       <ul class="rail" id="rail"></ul>
@@ -81,6 +83,7 @@
       <div class="backup">
         <p class="note">Your closet lives in this browser. Back it up to keep it safe or move it to another computer.</p>
         <div class="row"><button type="button" id="backup">Back up</button><label class="file"><input type="file" id="restore" accept=".json,application/json">Restore</label></div>
+      </div>
       </div>
     </section>
     <section id="panel-body" role="tabpanel" aria-labelledby="tab-body">

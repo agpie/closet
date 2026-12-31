@@ -39,3 +39,30 @@ export function describe(g, item) {
   const plain = { tee: 'Jersey' }[g] === item.fabric;
   return `${colour} ${plain ? '' : `${item.fabric.toLowerCase()} `}${GARMENTS[g].label.toLowerCase()}`;
 }
+
+// ---- What you know about the real thing: price, wears and so on ----
+const DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+const text = (v) => (typeof v === 'string' ? v.slice(0, 60) : '');
+// `earlier` counts wears from before they were logged by date in `wornOn`.
+export function readInfo(old) {
+  const o = old && typeof old === 'object' ? old : {};
+  return {
+    price: Number.isFinite(o.price) && o.price >= 0 ? Math.min(1e6, Math.round(o.price * 100) / 100) : null,
+    bought: DAY.test(o.bought) ? o.bought : '',
+    brand: text(o.brand),
+    size: text(o.size),
+    earlier: Number.isFinite(o.earlier) ? Math.min(99999, Math.max(0, Math.round(o.earlier))) : 0,
+    wornOn: Array.isArray(o.wornOn) ? [...new Set(o.wornOn.filter((d) => DAY.test(d)))].sort() : [],
+  };
+}
+export const wears = (info) => info.earlier + info.wornOn.length;
+export function setWears(info, n) {
+  const want = Math.min(99999, Math.max(0, Math.round(n) || 0));
+  // Fewer than are logged: forget the oldest dates.
+  const wornOn = want ? info.wornOn.slice(-want) : [];
+  return { ...info, wornOn, earlier: want - wornOn.length };
+}
+export const wornOnDay = (info, day, on = true) => ({ ...info, wornOn: on ? [...new Set([...info.wornOn, day])].sort() : info.wornOn.filter((d) => d !== day) });
+export const costPerWear = (info) => (info.price === null || !wears(info) ? null : info.price / wears(info));
+// Another one like it: same shop and price, none of the history.
+export const infoForCopy = (info) => ({ ...readInfo(info), bought: '', earlier: 0, wornOn: [] });

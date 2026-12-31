@@ -52,8 +52,8 @@ checks that a tape measure round the generated body reads the size you asked for
 
 | File | Job |
 | --- | --- |
-| `src/closet.js` | Saved clothes and outfits, thumbnails, backups |
-| `src/garment/item.js` | Reads, checks and names one garment's settings |
+| `src/closet.js` | Saved clothes and outfits, each item's details page, thumbnails, backups |
+| `src/garment/item.js` | One garment's settings, name, price and wears |
 | `src/colours.js` | Names colours, for naming and filtering |
 | `src/db.js` | Storage in this browser |
 | `src/files.js` | Saves files to your computer |
