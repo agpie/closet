@@ -50,7 +50,7 @@ let fit = TEE_FITS[saved.fit] ? saved.fit : 'Regular';
 let tab = saved.tab === 'body' ? 'body' : 'tee';
 const save = () => {
   try {
-    localStorage.setItem(STORE, JSON.stringify({ ...state, base, fit, tab }));
+    localStorage.setItem(STORE, JSON.stringify({ ...state, base, fit, tab, folded }));
   } catch { /* private browsing: carry on without saving */ }
 };
 
@@ -140,7 +140,7 @@ function slider({ key, label, min, max, step = 0.5, unit = '', get, set, origina
     if (document.activeElement !== num) num.value = +(+get()).toFixed(2);
     reset.hidden = Math.abs(get() - original()) < 1e-6;
   };
-  range.addEventListener('input', () => { set(+range.value); draw(); change(); });
+  range.addEventListener('input', () => { set(+range.value); paint(); change(); });
   range.addEventListener('change', commit);
   num.addEventListener('change', () => {
     set(inRange(parseFloat(num.value), { min, max }, get()));
@@ -159,10 +159,46 @@ function slider({ key, label, min, max, step = 0.5, unit = '', get, set, origina
   return { row, draw };
 }
 
+// ---- Collapsible sections, each remembering whether it was open ----
+const folded = saved.folded && typeof saved.folded === 'object' ? saved.folded : {};
+const sections = {};
+function section(box, name, open, hint) {
+  const key = `${box}/${name}`;
+  if (sections[key]) return sections[key];
+  const d = document.createElement('details');
+  d.open = typeof folded[key] === 'boolean' ? folded[key] : open;
+  const top = document.createElement('summary');
+  const title = document.createElement('span');
+  title.textContent = name;
+  const value = document.createElement('small');
+  top.append(title, value);
+  d.append(top);
+  d.addEventListener('toggle', () => { folded[key] = d.open; save(); });
+  if (hint) painters.add(() => { value.textContent = hint(); });
+  $(box).append(d);
+  return (sections[key] = d);
+}
+const cm = (v) => +(+v).toFixed(1);
+const BODY_HINTS = {
+  Overall: () => `${cm(state.body.height)} cm tall`,
+  'Neck and shoulders': () => `${cm(state.body.neck)}, ${cm(state.body.shoulder)}`,
+  'Chest and waist': () => `${cm(state.body.chest)}, ${cm(state.body.waist)}`,
+  Arms: () => `${cm(state.body.arm)}`,
+  'Hips and legs': () => `${cm(state.body.hip)}, ${cm(state.body.inseam)}`,
+};
+section('measures', 'Overall', true, BODY_HINTS.Overall).append(document.querySelector('.type'));
 for (const [k, m] of Object.entries(MEASURES))
-  $('measures').append(slider({ key: k, ...m, unit: 'cm', get: () => state.body[k], set: (v) => (state.body[k] = v), original: () => PRESETS[base][k], change: reshape.bind(null, false), hover: k }).row);
+  section('measures', m.group, m.group === 'Chest and waist', BODY_HINTS[m.group]).append(slider({ key: k, ...m, unit: 'cm', get: () => state.body[k], set: (v) => (state.body[k] = v), original: () => PRESETS[base][k], change: reshape.bind(null, false), hover: k }).row);
+
+section('teesections', 'Fabric', true, () => state.tee.fabric).append($('fabricbox'));
+section('teesections', 'Fit', true, () => Object.keys(TEE_FITS).find((n) => Object.entries(TEE_FITS[n]).every(([k, v]) => state.tee[k] === v)) ?? 'Custom').append($('fitbox'));
+section('teesections', 'Neckline', false, () => (state.tee.neck === 'V' ? 'V-neck' : 'Crew neck')).append($('necks'));
+const TEE_HINTS = {
+  Body: () => `${cm(state.tee.chest)} wide, ${cm(state.tee.length)} long`,
+  'Shoulders and sleeves': () => `${cm(state.tee.shoulder)}, ${cm(state.tee.sleeve)}`,
+};
 for (const [k, m] of Object.entries(TEE_MEASURES))
-  $('teesizes').append(slider({ key: `tee.${k}`, ...m, unit: 'cm', get: () => state.tee[k], set: (v) => (state.tee[k] = v), original: () => TEE_FITS[fit][k], change: reshape.bind(null, false) }).row);
+  section('teesections', m.group, false, TEE_HINTS[m.group]).append(slider({ key: `tee.${k}`, ...m, unit: 'cm', get: () => state.tee[k], set: (v) => (state.tee[k] = v), original: () => TEE_FITS[fit][k], change: reshape.bind(null, false) }).row);
 
 let surfaceRows = [];
 function buildSurface() {
@@ -307,12 +343,12 @@ function notes({ limits, measured, garment: g }) {
     if (Math.abs(v - state.body[k]) > 1) out.push(`${MEASURES[k].label} comes out at ${Math.round(v)} cm with these other measurements.`);
   $('note').textContent = out.join(' ') || 'Drag a tape to reshape the body. Point at one to see where it is measured.';
   if (!g) return;
-  const tight = Math.min(g.fit.ease, g.fit.hipEase);
-  const where = g.fit.hipEase < g.fit.ease - 1 ? 'hips' : 'chest';
+  const [where, spare] = g.fit.reduce((a, q) => (q[1] < a[1] ? q : a));
+  const need = Math.round(-spare);
   $('fitnote').textContent =
-    tight < -8 ? `Too small: it would have to stretch ${Math.round(-tight)} cm at the ${where}.`
-    : tight < 0 ? `Stretches ${Math.max(1, Math.round(-tight))} cm at the ${where}.`
-    : `${Math.round(g.fit.ease)} cm of room round the chest.`;
+    need > 8 ? `Too small: it would have to stretch ${need} cm at the ${where}.`
+    : need > 0 ? `Stretches ${need} cm at the ${where}.`
+    : `Room to spare: ${g.fit.map(([n, v]) => `${n} ${Math.round(v)} cm`).join(', ')}.`;
 }
 
 function paint() {

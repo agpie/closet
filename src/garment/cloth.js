@@ -3,13 +3,16 @@
 // folding, and a distance lookup keeps every point outside the body.
 import { edges } from './meshops.js';
 
+// `length(a, b, d)` gives the true cloth length between two points that start
+// d apart, so a big garment can start slim and buckle into folds.
 // `hold` (0..1 per point) keeps the parts that rest on the shoulders in place.
-export function settle(m, touch, { steps = 90, passes = 8, stretch = 0.9, bend = 0.1, gap = 0.3, slack = 1.01, weight = 1, hold = null, top = 150, give = 0.02 } = {}) {
+export function settle(m, touch, { steps = 90, passes = 8, stretch = 0.9, bend = 0.1, gap = 0.3, slack = 1.01, weight = 1, hold = null, top = 150, give = 0.02, length = null } = {}) {
   const n = m.p.length / 3;
   const x = Float64Array.from(m.p);
   const prev = Float64Array.from(m.p);
   const list = [...edges(m.t, n).values()];
   const dist = (a, b) => Math.hypot(x[a * 3] - x[b * 3], x[a * 3 + 1] - x[b * 3 + 1], x[a * 3 + 2] - x[b * 3 + 2]);
+  const rest = (a, b) => (length ? length(a, b, dist(a, b)) : dist(a, b)) * slack;
   const folds = list.filter((e) => e.o2 >= 0);
   const count = list.length + folds.length;
   const A = new Int32Array(count);
@@ -19,14 +22,14 @@ export function settle(m, touch, { steps = 90, passes = 8, stretch = 0.9, bend =
   list.forEach((e, i) => {
     A[i] = e.a;
     B[i] = e.b;
-    L[i] = dist(e.a, e.b) * slack;
+    L[i] = rest(e.a, e.b);
     K[i] = stretch * 0.5;
   });
   folds.forEach((e, j) => {
     const i = list.length + j;
     A[i] = e.o1;
     B[i] = e.o2;
-    L[i] = dist(e.o1, e.o2) * slack;
+    L[i] = rest(e.o1, e.o2);
     K[i] = bend * 0.5;
   });
   // Tiny irregularities, so folds form as they do in real cloth.

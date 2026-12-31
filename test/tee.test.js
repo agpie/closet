@@ -12,7 +12,7 @@ const cases = [
   ['regular', PRESETS.Masculine, tee({})],
   ['slim rib', PRESETS.Masculine, tee({ ...TEE_FITS.Slim, fabric: 'Rib', thickness: 0.12 })],
   ['oversized twill', PRESETS.Masculine, tee({ ...TEE_FITS.Oversized, fabric: 'Twill', thickness: 0.12 })],
-  ['small V-neck', PRESETS.Feminine, tee({ chest: 46, length: 60, shoulder: 39, sleeve: 17, cuff: 15, neck: 'V', neckDrop: 15 })],
+  ['small V-neck', PRESETS.Feminine, tee({ chest: 46, waist: 39, hem: 48, length: 60, shoulder: 39, sleeve: 17, cuff: 15, neck: 'V', neckDrop: 15 })],
 ];
 
 for (const [name, body, t] of cases)
@@ -41,6 +41,24 @@ test('every tee slider limit builds, on both bodies', () => {
         const { garment: g } = generate(body, 'coarse', tee({ [k]: v }));
         assert.ok(g.positions.length > 9000 && g.positions.every(Number.isFinite), `${k} = ${v}`);
       }
+});
+
+test('spare cloth stays in the garment as folds instead of vanishing', () => {
+  const { garment: g } = generate(PRESETS.Masculine, 'fine', tee({ ...TEE_FITS.Oversized }));
+  // Add up the cloth round the hem by walking its outer edge.
+  let edge = 0;
+  const seen = new Set();
+  for (let i = 0; i < g.index.length; i += 3)
+    for (let c = 0; c < 3; c++) {
+      const [a, b] = [g.index[i + c], g.index[i + ((c + 1) % 3)]];
+      const key = Math.min(a, b) + '-' + Math.max(a, b);
+      if (seen.has(key) || Math.abs(g.edge[a * 4]) > 0.01 || Math.abs(g.edge[b * 4]) > 0.01) continue;
+      seen.add(key);
+      const d = [0, 1, 2].map((k) => g.positions[a * 3 + k] - g.positions[b * 3 + k]);
+      if (Math.hypot(...d) > 0.15) edge += Math.hypot(...d);
+    }
+  // Each stretch of hem is counted three times: outside, inside, and the diagonal between.
+  assert.ok(edge / 3 > 120 && edge / 3 < 145, `hem measures ${(edge / 3).toFixed(0)} cm of 130`);
 });
 
 test('every fabric has a surface and sane limits', () => {

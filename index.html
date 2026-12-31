@@ -42,19 +42,22 @@
     </header>
     <section id="panel-tee" role="tabpanel" aria-labelledby="tab-tee">
       <label class="switch"><input type="checkbox" id="worn"> <span>Wear the tee</span></label>
-      <h2>Fabric</h2>
-      <div class="chips" id="fabrics" role="radiogroup" aria-label="Fabric"></div>
-      <div class="colour">
-        <label for="colour">Colour</label>
-        <div class="dots" id="colours" role="group" aria-label="Suggested colours"></div>
-        <input type="color" id="colour">
+      <div id="teesections">
+        <div id="fabricbox">
+          <div class="chips" id="fabrics" role="radiogroup" aria-label="Fabric"></div>
+          <div class="colour">
+            <label for="colour">Colour</label>
+            <div class="dots" id="colours" role="group" aria-label="Suggested colours"></div>
+            <input type="color" id="colour">
+          </div>
+          <div id="surface"></div>
+        </div>
+        <div id="fitbox">
+          <div class="chips" id="fits" role="group" aria-label="Fit"></div>
+          <p class="note" id="fitnote"></p>
+        </div>
+        <div class="chips" id="necks" role="radiogroup" aria-label="Neckline"></div>
       </div>
-      <div id="surface"></div>
-      <h2>Fit</h2>
-      <div class="chips" id="fits" role="group" aria-label="Fit"></div>
-      <p class="note" id="fitnote"></p>
-      <div class="chips" id="necks" role="radiogroup" aria-label="Neckline"></div>
-      <div id="teesizes"></div>
     </section>
     <section id="panel-body" role="tabpanel" aria-labelledby="tab-body">
     <div class="presets" role="group" aria-label="Starting body">

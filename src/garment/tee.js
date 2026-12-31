@@ -7,26 +7,31 @@ import { FABRICS } from './fabrics.js';
 import { finish, largest, subdivide, trim } from './meshops.js';
 
 export const TEE_MEASURES = {
-  chest: { label: 'Chest, pit to pit', min: 38, max: 76, def: 53 },
-  length: { label: 'Length', min: 42, max: 92, def: 69 },
-  shoulder: { label: 'Shoulder, seam to seam', min: 32, max: 66, def: 46 },
-  sleeve: { label: 'Sleeve length', min: 10, max: 36, def: 21 },
-  cuff: { label: 'Sleeve opening', min: 13, max: 28, def: 18 },
-  neckWidth: { label: 'Neck width', min: 14, max: 26, def: 17.5 },
-  neckDrop: { label: 'Neck depth', min: 6, max: 24, def: 9.5 },
-  collar: { label: 'Collar height', min: 0.8, max: 4, def: 2 },
+  chest: { group: 'Body', label: 'Chest, pit to pit', min: 38, max: 76 },
+  waist: { group: 'Body', label: 'Waist width', min: 34, max: 76 },
+  hem: { group: 'Body', label: 'Hem width', min: 36, max: 78 },
+  length: { group: 'Body', label: 'Length', min: 42, max: 92 },
+  shoulder: { group: 'Shoulders and sleeves', label: 'Shoulder, seam to seam', min: 32, max: 66 },
+  sleeve: { group: 'Shoulders and sleeves', label: 'Sleeve length', min: 10, max: 36 },
+  cuff: { group: 'Shoulders and sleeves', label: 'Sleeve opening', min: 13, max: 28 },
+  neckWidth: { group: 'Neckline', label: 'Neck width', min: 14, max: 26 },
+  neckDrop: { group: 'Neckline', label: 'Neck depth', min: 6, max: 24 },
+  collar: { group: 'Neckline', label: 'Collar height', min: 0.8, max: 4 },
 };
-const size = (chest, length, shoulder, sleeve, cuff, neckWidth, neckDrop, collar) => ({ chest, length, shoulder, sleeve, cuff, neckWidth, neckDrop, collar });
+const size = (chest, waist, hem, length, shoulder, sleeve, cuff, neckWidth, neckDrop, collar) => ({ chest, waist, hem, length, shoulder, sleeve, cuff, neckWidth, neckDrop, collar });
 export const TEE_FITS = {
-  Slim: size(49, 67, 43, 19, 16, 17, 9, 1.6),
-  Regular: size(53, 69, 46, 21, 18, 17.5, 9.5, 2),
-  Boxy: size(60, 66, 53, 22, 21, 18, 9, 2.4),
-  Oversized: size(65, 75, 58, 25, 23, 18.5, 9.5, 2.6),
+  Slim: size(48, 41.5, 47.5, 67, 43, 19, 15.5, 17, 9, 1.6),
+  Regular: size(53, 51, 53, 69, 46, 21, 18, 17.5, 9.5, 2),
+  Boxy: size(60, 60, 59, 66, 53, 22, 21, 18, 9, 2.4),
+  Oversized: size(65, 65, 65, 75, 58, 24, 23, 18.5, 9.5, 2.6),
 };
+
+// Part of a loose tee's extra width stands off the body; the rest becomes folds.
+const STAND = 0.2;
 
 // How far the arms must stand out for this tee to hang freely between them.
 export function armClearance(tee, p) {
-  const ease = Math.max(0, (tee.chest * 2 - p.chest) / (2 * Math.PI));
+  const ease = (Math.max(0, tee.chest * 2 - p.chest) / (2 * Math.PI)) * STAND + 0.8;
   const u = p.height / 178;
   const side = 17.3 * u * Math.pow(p.chest / 98, 0.85) + ease + 2.2;
   const reach = Math.max(tee.sleeve + (tee.shoulder - p.shoulder) / 2, 12);
@@ -42,6 +47,7 @@ export function makeTee(tee, b, cloth, quality) {
   const { u, mark, frame, arm } = b;
   const fine = quality === 'fine';
   const C = tee.chest * 2;
+  const TAU = 2 * Math.PI;
   const cz = -1.2 * u;
   const ridge = -2.4 * u; // front-to-back position of the shoulder line
   const torsoBody = combine(b.underTorso);
@@ -95,15 +101,21 @@ export function makeTee(tee, b, cloth, quality) {
   }
   const chestLevel = Math.round(((mark.chest - y0) / (y1 - y0)) * (levels - 1));
   const gap = 0.35 + cloth.thickness;
-  const chestEase = Math.max((C - around[chestLevel]) / (2 * Math.PI), gap);
+  const waistY = Math.max(mark.waist, hemY + 6);
+  const width = (y) => 2 * (y > waistY ? lerp(tee.waist, tee.chest, smoothstep(waistY, mark.chest, y)) : lerp(tee.hem, tee.waist, smoothstep(hemY, waistY, y)));
+  // Stand-off for a given amount of spare cloth. Tight cloth hugs the body.
+  const standOff = (y, i) => Math.max(((width(y) - around[i]) / TAU) * STAND, 0) + gap;
+  const chestEase = standOff(mark.chest, chestLevel);
+  const spare = C - around[chestLevel];
+  const cling = lerp(1, cloth.cling, smoothstep(2, 16, spare));
   const R = bodyR.map((row, i) => {
     const y = yAt(i);
     const out = new Float64Array(ANGLES + 1);
-    const own = Math.max((C - around[i]) / (2 * Math.PI), gap);
+    const own = standOff(y, i);
     const up = smoothstep(mark.chest, mark.shoulder - 1 * u, y);
     for (let j = 0; j <= ANGLES; j++) {
       // Below the chest, cloth hangs from it and only partly follows the body in.
-      const hang = lerp(bodyR[chestLevel][j] + chestEase, row[j] + own, cloth.cling);
+      const hang = lerp(bodyR[chestLevel][j] + chestEase, row[j] + own, cling);
       const r = y < mark.chest ? hang : row[j] + lerp(chestEase, gap, up);
       out[j] = Math.max(r, row[j] + gap);
     }
@@ -132,13 +144,17 @@ export function makeTee(tee, b, cloth, quality) {
   };
 
   // Sleeve, in the arm's own space.
-  const seamX = tee.shoulder / 2;
+  // A shoulder wider than the body's drops its seam down the arm.
+  const seamX = Math.min(tee.shoulder, b.params.shoulder) / 2;
+  const dropped = Math.max(0, tee.shoulder - b.params.shoulder) / 2;
   const both = (x, y, z) => smin(torsoBody(x, y, z), armBody(x, y, z), 4 * u) - 0.4;
-  const seamTop = frame.toLocal(seamX, surfaceY(both, seamX, ridge), ridge)[1];
+  const seamTop = frame.toLocal(seamX, surfaceY(both, seamX, ridge), ridge)[1] - dropped;
   const end = Math.max(seamTop - tee.sleeve, -arm.length * 0.97);
   const ar = arm.radius;
-  const open = Math.max(tee.cuff / Math.PI, ar * 0.7);
-  const wide = Math.max(open * 1.05, ar + 0.7);
+  const cuffR = tee.cuff / Math.PI;
+  const slim = (rr) => ar * 1.02 + gap + Math.max(0, rr - ar) * 0.45;
+  const open = cuffR < ar ? Math.max(cuffR, ar * 0.7) + gap : slim(cuffR);
+  const wide = Math.max(slim(cuffR * 1.08), open);
   const sleeveRow = (y, r) => {
     const cx = -(r - ar) * 0.4;
     let inn = r;
@@ -152,7 +168,7 @@ export function makeTee(tee, b, cloth, quality) {
   const drop = Math.min(-9 * u, end * 0.6);
   const sleeve = loft([sleeveRow(3 * u, ar * 0.45), sleeveRow(-1.5 * u, ar + 0.05), sleeveRow(drop, wide), sleeveRow(end, open), sleeveRow(end - 5, open)], frame);
 
-  const armpit = frame.toWorld(-ar, -11 * u, 0)[1] - chestEase * 0.6;
+  const armpit = frame.toWorld(-ar, -11 * u, 0)[1] - Math.max(0, spare / TAU) * 0.7 - dropped * 0.35;
   const torso = (x, y, z) => smin(tube(x, y, z), torsoBody(x, y, z) - 0.4, 3);
   const sleeved = (x, y, z) => smin(sleeve(x, y, z), armBody(x, y, z) - 0.35, 1.5);
   const solid = (x, y, z) => {
@@ -180,7 +196,10 @@ export function makeTee(tee, b, cloth, quality) {
   const armSeam = (x, y, z) => {
     x = Math.abs(x);
     const t = clamp((mark.shoulder - y) / Math.max(mark.shoulder - armpit, 1), 0, 1);
-    const line = x - (seamX - Math.sin(t * Math.PI) * 1.6 + t * Math.max(0, radius(Math.PI / 2, armpit) - seamX) * 0.7);
+    const flatLine = x - (seamX - Math.sin(t * Math.PI) * 1.6 + t * Math.max(0, radius(Math.PI / 2, armpit) - seamX) * 0.7);
+    // A dropped seam circles the arm, then runs down the side of the body.
+    const sideOf = x - (b.params.shoulder / 2 - 3.2 * u);
+    const line = lerp(flatLine, smin(seamTop - local(x, y, z)[1], sideOf, 3), Math.min(dropped / 3, 1));
     return lerp(onSleeve(x, y, z), line, smoothstep(armpit - 1, armpit + 6, y));
   };
 
@@ -203,15 +222,61 @@ export function makeTee(tee, b, cloth, quality) {
   const lift = 0.16 + cloth.thickness;
   const touch = distanceLookup(b.parts, { min: [0, hemY - 14, -34 * u], max: [arm.length * 0.62 + 24, y1 + 12 * u, 38 * u] }, fine ? 1 : 1.5);
   let rest = m;
-  if (fine) {
-    const hold = [];
-    for (let i = 0; i < m.p.length; i += 3) {
-      const [x, y, z] = [m.p[i], m.p[i + 1], m.p[i + 2]];
-      const top = smoothstep(5 * u, 1.5 * u, Math.abs(z - ridge)) * smoothstep(seamX + 3, seamX - 2, Math.abs(x)) * (y > armpit + 4 ? 1 : 0);
+  {
+    // How much wider the real cloth is than this slim starting shape.
+    const levelsAt = (y) => {
+      const v = clamp((y - y0) / (y1 - y0), 0, 1) * (levels - 1);
+      return Math.min(Math.round(v), levels - 1);
+    };
+    const start = R.map((row) => row.reduce((sum, q, k) => {
+      if (!k) return 0;
+      const a0 = ((k - 1) / ANGLES) * Math.PI;
+      const a1 = (k / ANGLES) * Math.PI;
+      return sum + 2 * Math.hypot(q * Math.sin(a1) - row[k - 1] * Math.sin(a0), q * Math.cos(a1) - row[k - 1] * Math.cos(a0));
+    }, 0));
+    const n = m.p.length / 3;
+    const grow = new Float64Array(n);
+    const onArm = new Float64Array(n);
+    const hold = new Float64Array(n);
+    const p = m.p.slice();
+    for (let i = 0; i < n; i++) {
+      const [x, y, z] = [p[i * 3], p[i * 3 + 1], p[i * 3 + 2]];
+      const s = clamp(onSleeve(x, y, z) / 3 + 0.5, 0, 1);
+      onArm[i] = s;
+      const free = smoothstep(mark.shoulder - 3 * u, mark.chest - 2 * u, y);
+      const across = Math.sin(Math.atan2(Math.abs(x), z - cz)) ** 2;
+      // More of the spare cloth collects at the sides than front and back.
+      const body = Math.max(0, width(y) / start[levelsAt(y)] - 1) * free * (0.7 + 0.6 * across);
+      const arms = Math.max(0, cuffR / open - 1) * smoothstep(seamTop + 1, seamTop - 6, local(x, y, z)[1]);
+      grow[i] = lerp(body, arms, s);
+      // Broad, uneven ripples decide where folds form.
+      const a = Math.atan2(x, z - cz);
+      const l = local(x, y, z);
+      const phase = lerp(a, Math.atan2(l[2], l[0]), s);
+      const wave = Math.sin(phase * lerp(9, 4, s) + 1.3 + y * 0.02) + 0.7 * Math.sin(phase * lerp(14, 6, s) + 4.1 - y * 0.03) + 0.5 * Math.sin(phase * lerp(5, 3, s) + 2.2 + y * 0.05);
+      const push = wave * Math.min(1, grow[i] * 4) * 0.8;
+      const out = s > 0.5 ? null : [Math.sin(a), Math.cos(a)];
+      if (out) {
+        p[i * 3] += out[0] * push;
+        p[i * 3 + 2] += out[1] * push;
+      }
+      const top = smoothstep(5 * u, 1.5 * u, Math.abs(z - ridge)) * smoothstep(seamX + 3, seamX - 2, Math.abs(x)) * (y > mark.shoulder - 8 * u ? 1 : 0);
       const collar = smoothstep(tee.collar + 7, tee.collar * 0.5, neckCut(x, y, z));
-      hold.push(Math.max(top * 0.5, collar * 0.35));
+      hold[i] = Math.max(top * 0.5, collar * 0.35);
     }
-    m = { t: m.t, p: settle(m, touch, { gap: lift + 0.1, bend: cloth.bend, stretch: cloth.stretch, weight: cloth.weight, slack: cloth.slack, hold, top: neckY }) };
+    const axis = [Math.sin(arm.angle), -Math.cos(arm.angle), 0];
+    const length = (a, b2, d) => {
+      const k = (grow[a] + grow[b2]) / 2;
+      if (k < 1e-3) return d;
+      const e = [0, 1, 2].map((c) => m.p[b2 * 3 + c] - m.p[a * 3 + c]);
+      const flat = Math.hypot(...e);
+      const s = (onArm[a] + onArm[b2]) / 2;
+      const side = m.p[a * 3] < 0 ? -1 : 1;
+      const along = lerp(Math.abs(e[1]), Math.abs(e[0] * axis[0] * side + e[1] * axis[1]), s);
+      const round = Math.sqrt(Math.max(flat * flat - along * along, 0)) * (1 + k);
+      return Math.hypot(along, round);
+    };
+    m = { t: m.t, p: settle({ p, t: m.t }, touch, { steps: fine ? 110 : 36, passes: fine ? 9 : 6, gap: lift + 0.1, bend: cloth.bend, stretch: cloth.stretch, weight: cloth.weight, slack: cloth.slack, hold, top: neckY, length }) };
   }
   // Refine the settled cloth and its unsettled twin together, so the pattern
   // below is measured on smooth, undistorted cloth.
@@ -260,6 +325,10 @@ export function makeTee(tee, b, cloth, quality) {
     edge: done.attrs[2],
     trim: done.attrs[3],
     collar: tee.collar,
-    fit: { ease: C - b.params.chest, hipEase: C - Math.max(...around.slice(Math.round((5 / (y1 - y0)) * levels), chestLevel)) },
+    fit: [
+      ['chest', C - b.params.chest],
+      ['waist', width(mark.waist) - b.params.waist],
+      ...(hemY < mark.hip ? [['hips', width(mark.hip) - b.params.hip]] : []),
+    ],
   };
 }

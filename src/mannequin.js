@@ -56,6 +56,12 @@ export function createMannequin(studio) {
 
   // Measuring tape: a ribbon that always shows its face to the camera on straight runs.
   const tapeMat = new THREE.MeshStandardMaterial({ map: tapeTexture(), roughness: 0.55, side: THREE.DoubleSide, emissive: TAPE, emissiveIntensity: 0.12 });
+  // Sort the tape as if it were a little closer, so clothes don't cover it.
+  tapeMat.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      vec4 nearer = projectionMatrix * (mvPosition + vec4(0., 0., 7., 0.));
+      gl_Position.z = nearer.z / nearer.w * gl_Position.w;`);
+  };
   const tape = new THREE.Mesh(new THREE.BufferGeometry(), tapeMat);
   tape.castShadow = true;
   tape.frustumCulled = false;

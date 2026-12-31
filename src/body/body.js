@@ -4,20 +4,23 @@
 import { capsule, clamp, combine, ellipsoid, lerp, loft, pchip, smoothstep } from './field.js';
 
 export const MEASURES = {
-  height: { label: 'Height', min: 145, max: 205, def: 178 },
-  shoulder: { label: 'Shoulder width', min: 34, max: 56, def: 45 },
-  neck: { label: 'Neck', min: 28, max: 48, def: 38 },
-  chest: { label: 'Chest', min: 74, max: 135, def: 98 },
-  waist: { label: 'Waist', min: 56, max: 130, def: 82 },
-  hip: { label: 'Hips', min: 78, max: 135, def: 97 },
-  arm: { label: 'Arm length', min: 48, max: 74, def: 61 },
-  inseam: { label: 'Inseam', min: 60, max: 98, def: 81 },
-  thigh: { label: 'Thigh', min: 42, max: 80, def: 56 },
+  height: { group: 'Overall', label: 'Height', min: 145, max: 205 },
+  neck: { group: 'Neck and shoulders', label: 'Neck', min: 28, max: 48 },
+  shoulder: { group: 'Neck and shoulders', label: 'Shoulder width', min: 34, max: 56 },
+  slope: { group: 'Neck and shoulders', label: 'Shoulder slope', min: 0, max: 8 },
+  chest: { group: 'Chest and waist', label: 'Chest', min: 74, max: 135 },
+  chestDrop: { group: 'Chest and waist', label: 'Chest position, shoulder to fullest point', min: 14, max: 26 },
+  chestDepth: { group: 'Chest and waist', label: 'Chest projection', min: 0, max: 7 },
+  waist: { group: 'Chest and waist', label: 'Waist', min: 56, max: 130 },
+  arm: { group: 'Arms', label: 'Arm length', min: 48, max: 74 },
+  hip: { group: 'Hips and legs', label: 'Hips', min: 78, max: 135 },
+  thigh: { group: 'Hips and legs', label: 'Thigh', min: 42, max: 80 },
+  inseam: { group: 'Hips and legs', label: 'Inseam', min: 60, max: 98 },
 };
 
 export const PRESETS = {
-  Masculine: { type: 0, height: 178, shoulder: 45, neck: 38, chest: 98, waist: 82, hip: 97, arm: 61, inseam: 81, thigh: 56 },
-  Feminine: { type: 1, height: 165, shoulder: 38, neck: 32, chest: 90, waist: 71, hip: 97, arm: 56, inseam: 75, thigh: 56 },
+  Masculine: { type: 0, height: 178, shoulder: 45, slope: 3.5, neck: 38, chest: 98, chestDrop: 20, chestDepth: 1.5, waist: 82, hip: 97, arm: 61, inseam: 81, thigh: 56 },
+  Feminine: { type: 1, height: 165, shoulder: 38, slope: 3.5, neck: 32, chest: 90, chestDrop: 20, chestDepth: 2.5, waist: 71, hip: 97, arm: 56, inseam: 75, thigh: 56 },
 };
 export const DEFAULTS = { ...PRESETS.Masculine };
 
@@ -72,7 +75,7 @@ function describe(p, s) {
   const shoulderY = H * 0.822;
   const chinY = H - headH;
   const T = (t) => L + (shoulderY - L) * t;
-  const mark = { crotch: L, hip: T(0.13), waist: T(lerp(0.43, 0.47, g)), chest: T(0.71), shoulder: shoulderY, neck: lerp(shoulderY, chinY, 0.72), thigh: L - 4 * u };
+  const mark = { crotch: L, hip: T(0.13), waist: T(lerp(0.43, 0.47, g)), chest: shoulderY - p.chestDrop, shoulder: shoulderY, neck: lerp(shoulderY, chinY, 0.72), thigh: L - 4 * u };
 
   // Torso. Widths and depths grow at different rates so extra girth goes forward.
   const wAt = pchip([mark.crotch, mark.hip, mark.waist, mark.chest, T(0.88), T(1)], [s.hip, s.hip, s.waist, s.chest, s.chest, Math.sqrt(s.chest)]);
@@ -100,7 +103,8 @@ function describe(p, s) {
     row(0.91, 16.2, 7.8, 9.6, -1.7, 2.2),
     row(0.98, 12.6, 5.6, 7.8, -2.2, 2.1),
     row(1.04, 8.2, 4.4, 6, -2.4, 2),
-    row(1.09, 5.6, 3.6, 4.6, -2.4, 2),
+    row(1.09, 5, 2.8, 4, -2.4, 2),
+    row(1.15, 1.6, 1, 1.4, -2.4, 2),
   ];
   const depthF = pchip(torsoRows.map((r) => r[0]), torsoRows.map((r) => r[5] + r[2]));
   const depthB = pchip(torsoRows.map((r) => r[0]), torsoRows.map((r) => r[6] - r[2]));
@@ -114,7 +118,7 @@ function describe(p, s) {
 
   // Arm: a tilted tube with a slight forward bend at the elbow.
   const sw = p.shoulder / 2;
-  const joint = [sw - 3.4 * u, shoulderY - 4 * u, -2 * u];
+  const joint = [sw - 3.4 * u, shoulderY - (2.2 + p.slope * 0.85) * u, -2 * u];
   const angle = Math.max(p.armOut ?? 0, lerp(0.27, 0.28, g) + 0.2 * Math.max(0, p.chest / 98 - 1, p.waist / 82 - 1.1, p.hip / 97 - 1)); // clear a fuller body
   const arm = { origin: joint, angle, radius: 4.8 * u * Math.pow(s.chest, 0.6) * lerp(1, 0.86, g), length: clamp(p.arm, H * 0.29, H * 0.4) + 1.5 };
   const ca = Math.cos(angle);
@@ -217,26 +221,25 @@ function describe(p, s) {
     add(legTube, 5),
     // Seat
     add(ellipsoid(6.7 * Math.pow(s.hip, 0.8) * u, mark.hip - 2.6 * u, bz(mark.hip) + lerp(5.6, 5.2, g) * u, 7.2 * u * s.hip, 8.8 * u, 6.6 * u * s.hip, 0.12), 3.4),
-    // Chest: pectorals fade into bust with body type
-    add(ellipsoid(0.44 * cw, by + 3.2 * u, fz(by) - 3.5 * u, 0.47 * cw, 6 * u, lerp(3.9, 3.2, g) * u, 0.2, 0.12), 4.2),
+    // Chest: a broad, shallow muscle that rounds into a bust with body type.
+    add(ellipsoid(0.44 * cw, by + 2.2 * u, fz(by) + (p.chestDepth - lerp(6.6, 7.4, g)) * u, 0.45 * cw, 7.4 * u, lerp(4.3, 4, g) * u, 0.12, 0.1), 5.5),
     ...(g > 0.05
-      ? [add(ellipsoid(0.53 * cw, by - 0.6 * u, fz(by) - lerp(5.2, 1.6, g) * u, 0.4 * cw, 6 * u, 5.7 * u * Math.pow(s.chest, 1.4)), 3)]
+      ? [add(ellipsoid(0.52 * cw, by, fz(by) + (p.chestDepth - lerp(8.5, 6.7, g)) * u, 0.41 * cw, 6.6 * u, 5.6 * u), 4)]
       : []),
     // Upper back and shoulder blades
-    add(ellipsoid(0.47 * cw, by + 5.5 * u, bz(by + 5 * u) + 3.2 * u, 6.2 * u, 9 * u, 3.7 * u, 0.2), 4),
+    add(ellipsoid(0.47 * cw, T(0.8), bz(T(0.79)) + 3.1 * u, 6.2 * u, 9.5 * u, 3.6 * u, 0.2), 5),
     cut(ellipsoid(0, mark.waist + 2 * u, bz(mark.waist) - 1.1 * u, 2.2 * u, 12.5 * u, 2 * u), 4),
-    cut(ellipsoid(0, by + 3 * u, bz(by + 3 * u) - 2 * u, 2.4 * u, 15 * u, 2 * u, 0, -0.05), 4.5),
+    cut(ellipsoid(0, T(0.76), bz(T(0.76)) - 2 * u, 2.4 * u, 15 * u, 2 * u, 0, -0.05), 4.5),
     // Sternum and midline
-    cut(ellipsoid(0, by + 1 * u, fz(by) + 1.5 * u, 1.9 * u, 10 * u, 1.9 * u, 0, -0.1), 3.4),
+    cut(ellipsoid(0, by + 1 * u, fz(by) + (1.9 + p.chestDepth * 0.25) * u, 2.4 * u, 10 * u, 1.9 * u, 0, -0.1), 3.4),
     cut(ellipsoid(0, lerp(mark.waist, by, 0.35), fz(lerp(mark.waist, by, 0.35)) + 1.6 * u, 1.9 * u, 12 * u, 1.9 * u), 3),
     // Neck, trapezius, collarbones
-    add(neck, 4),
-    add(capsule([3 * u, lerp(shoulderY, chinY, 0.5), -3 * u], [sw - 5 * u, shoulderY - 3.6 * u, -2.4 * u], 2.3 * u, 3 * u), 5),
-    add(capsule([1.9 * u, shoulderY - 0.8 * u, 3 * u], [sw - 6 * u, shoulderY - 1 * u, 0 * u], 0.6 * u, 0.5 * u), 3),
-    add(capsule([3.9 * u, chinY + 3.5 * u, -0.6 * u], [1.5 * u, shoulderY - 0.2 * u, 2.6 * u], 0.6 * u, 0.5 * u), 2.6),
+    add(neck, 5),
+    add(capsule([2.4 * u, shoulderY + 3.1 * u, -2.6 * u], [sw - 4.6 * u, shoulderY - (1.2 + p.slope * 0.85) * u, -2.2 * u], 3.4 * u, 3.2 * u), 7),
+    add(capsule([1.9 * u, shoulderY - 0.8 * u, 3 * u], [sw - 6 * u, shoulderY - (0.4 + p.slope * 0.3) * u, 0 * u], 0.6 * u, 0.5 * u), 3),
   ];
   const limbs = [
-    add(armTube, 4),
+    add(armTube, 6),
     add(ellipsoid(joint[0] + 0.5 * u, joint[1] - 3.6 * u, joint[2] + 0.1 * u, 5.1 * as, 7.4 * u, 5.8 * as, angle), 3),
     // Knee, calf, shin and ankle
     add(ellipsoid(stance + spread * 0.45 - 0.2 * u, L * 0.615, 3.8 * u, 2.7 * u, 3.6 * u, 2.1 * u), 3),
@@ -251,43 +254,33 @@ function describe(p, s) {
     ...toes.map(([x, z0, z1, r0, r1], i) => add(capsule(F(x * 0.94, 1.35, z0 - 1.5), F(x, i ? 0.85 : 1.05, z1), r0 * fs, r1 * fs), i ? 0.45 : 0.7)),
   ];
   // What clothes rest on: the same body without its fine hollows and ridges.
-  const underTorso = trunk.filter((q) => !q.cut).slice(0, -2);
+  const underTorso = trunk.filter((q) => !q.cut).slice(0, -1);
   const underArm = limbs.slice(0, 2);
-  const headParts = head(H, headH, g, u, add, cut);
+  const headParts = head(H, headH, g, u, add);
   const floor = cut((x, y) => y, 0.6);
 
   return { parts: [...trunk, ...headParts, ...limbs, floor], trunk, neck, underTorso, underArm, headParts, limbs, mark, arm, frame, stance, spread, u, g, headH, handScale: aw * Math.pow(u, 0.4), bend, widthA, legParts: [add(legTube, 3)] };
 }
 
-// An abstract shop-mannequin head: true proportions, no features.
-function head(H, headH, g, u, add, cut) {
+// An abstract shop-mannequin head: a single egg, tipped forward at the chin.
+function head(H, headH, g, u, add) {
   const k = headH / 23;
-  const y0 = H - headH;
-  const z0 = 1.2 * u;
-  const w = lerp(1, 0.95, g);
-  const E = (x, y, z, rx, ry, rz, a, b) => ellipsoid(x * k * w, y0 + y * k, z0 + z * k, rx * k * w, ry * k, rz * k, a, b);
-  const jaw = lerp(1, 0.9, g);
-  const mid = lerp(1, 0.96, g);
+  const [rx, rz] = [7.5 * k * lerp(1, 0.95, g), 9.2 * k];
+  const mid = H - 9 * k;
+  const up = 9 * k;
+  const down = 14 * k;
   return [
-    // One profile from chin to temples, rounded off by the cranium and chin.
-    add(E(0, 15.1, -0.6, 7.4, 7.9, 9.4), 2.4),
-    add(
-      loft(
-        [
-          [1.4, 3.8, 1, 1, 1],
-          [3, 2.8, 3.7 * jaw, 4.2, 4.2],
-          [5.5, 1.5, 5.3 * jaw, 6.5, 6],
-          [8.5, 0.6, 6.3 * mid, 7.9, 6.9],
-          [11.5, 0, 6.95, 8.6, 8.2],
-          [14.5, -0.4, 7.15, 8.8, 9],
-          [16.8, -0.6, 6.5, 8.1, 8.2],
-          [18.8, -0.6, 4.4, 5.4, 5.6],
-          [20.4, -0.6, 1.5, 2, 2],
-        ].map(([y, z, a, f, b]) => [y0 + y * k, 0, z0 + z * k, a * k * w, a * k * w, f * k, b * k, 2.1])
-      ),
-      1.6
-    ),
-    add(E(0, 2.6, 3.9, 3.3 * jaw, 2.6, 3.8), 3.4),
+    add((x, y, z) => {
+      const dy = y - mid;
+      const ry = dy > 0 ? up : down;
+      const t = Math.min(dy / ry, 0);
+      const a = x / rx;
+      const b = dy / ry;
+      const c = (z - 0.7 * u - 2.6 * k * t * t) / rz;
+      const q = Math.sqrt(a * a + b * b + c * c);
+      if (q < 1e-4) return -rx;
+      return (q * (q - 1)) / Math.hypot(a / rx, b / ry, c / rz);
+    }, 3),
   ];
 }
 
