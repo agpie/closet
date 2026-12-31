@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Closet editor</title>
-<meta name="claude:search" content="A 3D clothing editor in a photo studio. Shape a mannequin to body measurements, then make a T-shirt, a knitted jumper, trousers and an open jacket from flat-lay measurements, with adjustable fit, neckline, fabric, colour and density, and see them draped and layered. The first stage of a digital wardrobe, similar to a character creator.">
+<meta name="claude:search" content="A 3D clothing editor in a photo studio. Shape a mannequin to body measurements, then make a T-shirt, a knitted jumper, trousers and an open jacket from flat-lay measurements, with adjustable fit, neckline, fabric, colour and density, add logos and prints, see it all draped and layered, and save a studio picture. The first stage of a digital wardrobe, similar to a character creator.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="src/style.css">
@@ -18,7 +18,8 @@
 <main>
   <section class="stage" aria-label="Mannequin">
     <canvas id="view" aria-label="3D mannequin. Drag to turn, scroll to zoom."></canvas>
-    <div class="history" role="group" aria-label="History">
+    <div class="history" role="group" aria-label="History and photo">
+      <button type="button" id="photo">Photo</button>
       <button type="button" id="undo" disabled>Undo</button>
       <button type="button" id="redo" disabled>Redo</button>
     </div>
@@ -32,6 +33,27 @@
       <fieldset id="tones"><legend>Mannequin</legend></fieldset>
       <fieldset id="drops"><legend>Backdrop</legend></fieldset>
     </div>
+    <figure id="ref" hidden>
+      <div class="refwrap"><canvas id="refphoto" aria-label="Your reference photo"></canvas><i id="refbox" hidden></i></div>
+      <figcaption>
+        <button type="button" id="refpick" aria-pressed="false">Pick colour</button>
+        <button type="button" id="refcrop" aria-pressed="false">Cut out a logo</button>
+        <span id="refhint"></span>
+      </figcaption>
+    </figure>
+    <div id="crop" hidden aria-hidden="true"></div>
+    <div id="photobar" hidden role="group" aria-label="Photo settings">
+      <div class="shapes" role="radiogroup" aria-label="Picture shape">
+        <button type="button" role="radio" data-shape="0.8">Portrait</button>
+        <button type="button" role="radio" data-shape="1">Square</button>
+        <button type="button" role="radio" data-shape="1.5">Landscape</button>
+      </div>
+      <label class="blur" for="blur">Background blur <input id="blur" type="range" min="0" max="1" step="0.01" value="0"></label>
+      <label class="tick"><input type="checkbox" id="cutout"> No background</label>
+      <button type="button" id="shoot" class="go">Save picture</button>
+      <button type="button" id="photodone">Done</button>
+    </div>
+    <dialog id="result"><img alt="Your finished picture"><p>Right-click the picture to save it, or press and hold on a phone.</p><form method="dialog"><button>Close</button></form></dialog>
   </section>
   <aside aria-label="Editor">
     <header>

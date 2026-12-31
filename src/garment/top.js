@@ -118,6 +118,29 @@ export function makeTop(tee, b, cloth, quality, under = null, tuck = null) {
     S[0][j] = y0;
     for (let i = 1; i < levels; i++) S[i][j] = S[i - 1][j] + Math.hypot((y1 - y0) / (levels - 1), R[i][j] - R[i - 1][j]);
   }
+  // Even out round the body, mirrored at front and back, so nothing kinks there.
+  for (const row of S)
+    for (let pass = 0; pass < 60; pass++) {
+      const was = row.slice();
+      for (let j = 0; j <= ANGLES; j++) row[j] = (was[Math.abs(j - 1)] + 2 * was[j] + was[j === ANGLES ? ANGLES - 1 : j + 1]) / 4;
+    }
+  // Width across the pattern: true distance round the cloth at each height,
+  // measured from the middle of the front and of the back, so panels stay
+  // square instead of tapering towards the neck. The two meet at the sides.
+  const arcs = R.map((q) => {
+    const arc = new Float64Array(ANGLES + 1);
+    for (let j = 1; j <= ANGLES; j++) {
+      const [a0, a1] = [((j - 1) / ANGLES) * Math.PI, (j / ANGLES) * Math.PI];
+      arc[j] = arc[j - 1] + Math.hypot(q[j] * Math.sin(a1) - q[j - 1] * Math.sin(a0), q[j] * Math.cos(a1) - q[j - 1] * Math.cos(a0));
+    }
+    return arc;
+  });
+  const fullness = C / 2 / arcs[chestLevel][ANGLES];
+  const wales = arcs.map((arc) => arc.map((v, j) => {
+    const back = smoothstep(1.15, 2, (j / ANGLES) * Math.PI);
+    return lerp(v * fullness, C / 2 - (arc[ANGLES] - v) * fullness, back);
+  }));
+  const acrossAt = (a, y) => Math.sign(a) * lookup(wales, Math.abs(a), y);
   const lookup = (T, a, y) => read(T, a, (y - y0) / (y1 - y0));
 
   // Sleeve, in the arm's own space.
@@ -311,7 +334,7 @@ export function makeTop(tee, b, cloth, quality, under = null, tuck = null) {
     const [x, y, z] = [rest.p[i], rest.p[i + 1], rest.p[i + 2]];
     const l = local(x, y, z);
     const side = x < 0 ? -1 : 1;
-    flat.push(Math.atan2(x, z - cz) * ring, lookup(S, Math.abs(Math.atan2(x, z - cz)), y) + Math.max(0, y - y1));
+    flat.push(acrossAt(Math.atan2(x, z - cz), y), lookup(S, Math.abs(Math.atan2(x, z - cz)), y) + Math.max(0, y - y1));
     tubeUv.push(Math.atan2(l[2] - bend(l[1]), l[0]) * sr * side, l[1]);
     const s = armSeam(x, y, z);
     edge.push(y - hemY, s > -4 ? l[1] - end : 99, neckCut(x, y, z), s);
@@ -353,6 +376,7 @@ export function makeTop(tee, b, cloth, quality, under = null, tuck = null) {
     chestY: mark.chest,
     cz,
     touch,
+    anchor: { girth: C, chest: lookup(S, 0, mark.chest), back: lookup(S, Math.PI, mark.chest), sleeve: Math.max(seamTop - 11 * u, end + 5) },
     // What the next layer out needs to know.
 under: { stack: [...(under?.stack ?? []), [999, skin + base + 0.12 + clamp(spare, 0, 60) * 0.008]], sleeveEnd: end },
     fit: [

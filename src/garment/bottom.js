@@ -223,6 +223,7 @@ export function makeBottom(t, b, cloth, quality, under = null) {
     ring,
     topAt,
     touch,
+    anchor: { girth: TAU * ring, ring, thigh: crotch - 12, pocket: top - BAND - 14 },
     turnup: t.turnup,
     tailored: t.style === 'Tailored',
     under: { stack: [...(under?.stack ?? []), [top, skin + baseAt(top - 5) + 0.12 + clamp(spare(hipY), 0, 30) * 0.012]], sleeveEnd: under?.sleeveEnd ?? 0 },

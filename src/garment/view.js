@@ -1,6 +1,7 @@
 // Draws a garment: fabric surface, seams, stitching and ribbed trims.
 import * as THREE from 'three';
 import { FABRICS, REPEAT, tilePixels } from './fabrics.js';
+import { layout, MOST } from './graphics.js';
 
 const tiles = {};
 function tile(kind) {
@@ -22,6 +23,8 @@ varying vec2 vFlat; varying vec2 vTube; varying vec4 vEdges; varying vec4 vTrims
 const FRAGMENT = `
 varying vec2 vFlat; varying vec2 vTube; varying vec4 vEdges; varying vec4 vTrims;
 uniform sampler2D fabric; uniform sampler2D ribbing;
+uniform sampler2D art; uniform int artCount; uniform vec4 artRect[4]; uniform vec2 artSpin[4]; uniform vec2 artHow[4]; uniform float girth;
+vec4 ink = vec4(0.); float inkKind = 0.; float grip = 1.;
 uniform float jacket, zip, pocket, tailored, trousers, ring, denim, turnup, ribCm, ribHem, ribCuff, tileCm, relief, slub, collar, heather, deep;
 vec4 fab; float seam; float shade;
 float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -76,6 +79,30 @@ vec2 fronts(float across, float up, float edge){
   }
   return r;
 }
+// Lay the graphics over the pattern pieces they belong to.
+void graphics(vec2 flat2, vec2 tube2, vec2 fx, vec2 fy, vec2 sx, vec2 sy, bool tubeSide, float leftRight, float cell){
+  for (int i = 0; i < 4; i++) {
+    if (i >= artCount) break;
+    float side = artHow[i].x;
+    vec2 p, dx, dy;
+    if (side < .5) { if (tubeSide) continue; p = flat2; dx = fx; dy = fy; }
+    else if (side < 1.5) { if (tubeSide) continue; p = vec2(flat2.x - sign(flat2.x) * girth * .5, flat2.y); dx = fx; dy = fy; }
+    else if (side < 3.5) { if (!tubeSide || (side < 2.5) != (leftRight > 0.)) continue; p = vec2(-tube2.x, tube2.y); dx = sx * vec2(-1., 1.); dy = sy * vec2(-1., 1.); }
+    else if (side < 4.5) { if (tubeSide) continue; p = flat2; dx = fx; dy = fy; }
+    else { if (!tubeSide) continue; p = vec2(-tube2.x, tube2.y); dx = sx * vec2(-1., 1.); dy = sy * vec2(-1., 1.); }
+    // Knitted-in designs change colour only from one stitch to the next.
+    if (artHow[i].y > 1.5) p = (floor(p / cell) + .5) * cell;
+    mat2 spin = mat2(artSpin[i].x, -artSpin[i].y, artSpin[i].y, artSpin[i].x);
+    vec2 size = artRect[i].zw * 2.;
+    vec2 q = spin * (p - artRect[i].xy) / size + .5;
+    if (q.x < 0. || q.y < 0. || q.x > 1. || q.y > 1.) continue;
+    vec2 slot = vec2(mod(float(i), 2.), floor(float(i) / 2.));
+    vec2 at = (slot + .02 + q * .96) * .5;
+    vec4 c = textureGrad(art, at, spin * dx / size * .48, spin * dy / size * .48);
+    ink = c + ink * (1. - c.a);
+    if (c.a > .02) inkKind = artHow[i].y;
+  }
+}
 vec3 bend(vec3 n, vec2 uv, vec2 dx, vec2 dy, vec2 slope){
   vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition);
   vec3 a = cross(py, n), b = cross(n, px);
@@ -86,13 +113,22 @@ vec3 bend(vec3 n, vec2 uv, vec2 dx, vec2 dy, vec2 slope){
 }
 `;
 
-export function createGarment(studio) {
+const SLOT = 1024;
+
+// `pictureOf(id, cut)` fetches a prepared picture; without it graphics are skipped.
+export function createGarment(studio, name, pictureOf) {
   const u = {
     fabric: { value: tile('jersey') },
     ribbing: { value: tile('rib') },
     tileCm: { value: 1 },
     relief: { value: 1 },
     collar: { value: 2 },
+    art: { value: null },
+    artCount: { value: 0 },
+    artRect: { value: Array.from({ length: MOST }, () => new THREE.Vector4()) },
+    artSpin: { value: Array.from({ length: MOST }, () => new THREE.Vector2(1, 0)) },
+    artHow: { value: Array.from({ length: MOST }, () => new THREE.Vector2()) },
+    girth: { value: 100 },
     jacket: { value: 0 },
     zip: { value: 0 },
     pocket: { value: 0 },
@@ -184,12 +220,27 @@ export function createGarment(studio) {
         } else
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb * .62, mix(diffuseColor.rgb, vec3(.86), .42), smoothstep(.25, .75, flecks)), heather);
         if (teeth > 0.) diffuseColor.rgb = vec3(.42, .4, .36) * (.45 + .75 * smoothstep(.2, .4, abs(fract(vEdges.x / .3) - .5)));
+        if (artCount > 0) {
+          graphics(vFlat, vTube, fx, fy, sx, sy, onSleeve, vTrims.x, tileCm / 8.);
+          vec3 tint = ink.rgb;
+          if (inkKind < .5) grip = 1. - .6 * ink.a;
+          else if (inkKind < 1.5) {
+            // Satin stitch: slanting threads standing above the cloth.
+            float th = dot(uvC, vec2(.82, .57)) / .055;
+            float close = clamp(1.4 - fwidth(th) * 2., 0., 1.);
+            tint *= 1. + .3 * close * (abs(fract(th) - .5) * 2. - .5);
+            seam += ink.a * (.075 + .012 * close * sin(th * 6.2832));
+            grip = 1. - ink.a;
+          }
+          diffuseColor.rgb = diffuseColor.rgb * (1. - ink.a) + tint;
+          if (inkKind < 1.5) shade = mix(shade, max(shade, .88), ink.a);
+        }
         diffuseColor.rgb *= shade * 1.13 * (.975 + .05 * mottled) * (1. + slub * slubs);`
       )
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
-        normal = bend(normal, uvC, ux, uy, (fab.rg * 255. / 127. - 1.004) * relief * faceDirection);
+        normal = bend(normal, uvC, ux, uy, (fab.rg * 255. / 127. - 1.004) * relief * grip * faceDirection);
         {
           vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition);
           vec3 r1 = cross(py, normal), r2 = cross(normal, px);
@@ -210,7 +261,62 @@ export function createGarment(studio) {
   const horn = new THREE.MeshStandardMaterial({ color: '#2f2620', roughness: 0.35 });
   studio.scene.add(buttons);
 
+  // All of a garment's graphics share one sheet, so they cost one texture.
+  let sheet = null;
+  let anchor = null;
+  let items = [];
+  let drawn = [];
+  let turn = 0;
+  const place = () => {
+    if (!anchor) return;
+    u.artCount.value = drawn.length;
+    u.girth.value = anchor.girth;
+    drawn.forEach(({ item, aspect }, i) => {
+      const l = layout(name, item, aspect, anchor);
+      u.artRect.value[i].set(...l.rect);
+      u.artSpin.value[i].set(...l.spin);
+      u.artHow.value[i].set(l.side, l.kind);
+    });
+    studio.invalidate();
+  };
+  let sheetKey = '';
+  const decorate = async (list = []) => {
+    items = list.slice(0, MOST);
+    const key = items.map((q) => `${q.img}:${q.cut}`).join();
+    if (key === sheetKey) {
+      drawn = drawn.map((d, i) => ({ ...d, item: items[i] }));
+      return place();
+    }
+    const mine = ++turn;
+    const pictures = await Promise.all(items.map((q) => pictureOf(q.img, q.cut)));
+    if (mine !== turn) return;
+    sheetKey = key;
+    drawn = [];
+    if (pictures.some(Boolean)) {
+      if (!sheet) {
+        const c = Object.assign(document.createElement('canvas'), { width: SLOT * 2, height: SLOT * 2 });
+        sheet = new THREE.CanvasTexture(c);
+        Object.assign(sheet, { colorSpace: THREE.SRGBColorSpace, premultiplyAlpha: true, anisotropy: 16 });
+        u.art.value = sheet;
+      }
+      const g = sheet.image.getContext('2d');
+      g.clearRect(0, 0, SLOT * 2, SLOT * 2);
+      pictures.forEach((pic, k) => {
+        if (!pic) return;
+        const i = drawn.length;
+        const pad = SLOT * 0.02;
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(pic, (i % 2) * SLOT + pad, (1 - Math.floor(i / 2)) * SLOT + pad, SLOT - pad * 2, SLOT - pad * 2);
+        drawn.push({ item: items[k], aspect: pic.width / pic.height });
+      });
+      sheet.needsUpdate = true;
+    }
+    place();
+  };
+
   return {
+    decorate,
+    mesh,
     set(data) {
       mesh.visible = !!data;
       buttons.visible = !!data;
@@ -226,6 +332,8 @@ export function createGarment(studio) {
         g.setIndex(new THREE.BufferAttribute(data.index, 1));
         mesh.geometry.dispose();
         mesh.geometry = g;
+        anchor = data.anchor;
+        place();
         u.collar.value = data.collar;
         u.trousers.value = data.kind === 'bottom' ? 1 : 0;
         u.ring.value = data.ring ?? 15;

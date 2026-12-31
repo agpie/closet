@@ -9,7 +9,7 @@ export function pack(g) {
   const done = finish(g.p, g.t, g.attrs.slice(0, 4), g.thickness, (v) => (g.jacket && W[v * 4 + 3] < 0) || Math.min(W[v * 4], W[v * 4 + 1], W[v * 4 + 2]) < 12);
   let out = shape(done);
   if (g.attrs[4]) out = joined(out, flap(g));
-  out = { ...out, kind: g.kind, collar: g.collar, rib: g.rib, cuffRib: g.cuffRib, fit: g.fit, jacket: g.front };
+  out = { ...out, kind: g.kind, collar: g.collar, rib: g.rib, cuffRib: g.cuffRib, fit: g.fit, anchor: g.anchor, jacket: g.front };
   if (g.kind === 'bottom') return withFittings({ ...out, ring: g.ring, turnup: g.turnup, tailored: g.tailored }, g);
   if (g.jacket) out.buttons = jacketButtons(g);
   return out;

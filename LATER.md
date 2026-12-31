@@ -22,3 +22,8 @@ Things we have agreed are good enough for now, to come back to.
 
 ## Mannequin
 - [ ] Very mismatched measurements, such as wide hips with slim thighs, look odd.
+
+## Graphics and photos
+- [ ] Drag a graphic straight onto the clothes instead of using sliders.
+- [ ] Add text as a graphic.
+- [ ] Photo mode: path tracing for still more realistic light.

@@ -1,9 +1,12 @@
 import { DEFAULTS, MEASURES, PRESETS } from './body/body.js';
+import { checkGraphic, FINISHES, GRAPHIC, MOST, newGraphic, PLACES } from './garment/graphics.js';
 import { layerOrder } from './garment/order.js';
 import { FABRICS } from './garment/fabrics.js';
 import { GARMENTS } from './garment/specs.js';
 import { createGarment } from './garment/view.js';
+import { addImage, getImage, preparedImage, tidyImages } from './images.js';
 import { createMannequin } from './mannequin.js';
+import { createPhotoMode } from './photo.js';
 import { createShaper } from './shaper.js';
 import { createStudio, VIEWS } from './studio.js';
 
@@ -41,7 +44,7 @@ const usual = (fabric) => ({ density: FABRICS[fabric].density[2], thickness: FAB
 const fits = {};
 for (const g of NAMES) {
   const spec = GARMENTS[g];
-  const item = (state[g] = { ...spec.start, worn: true });
+  const item = (state[g] = { ...spec.start, worn: true, art: [], photo: null });
   const old = saved[g];
   // The tee's fit used to be saved on its own.
   const fit = saved.fits?.[g] ?? (g === 'tee' ? saved.fit : null);
@@ -51,6 +54,8 @@ for (const g of NAMES) {
   for (const [k, q] of Object.entries({ ...spec.measures, ...surfaceRange(item.fabric) })) item[k] = inRange(old[k], q, item[k]);
   for (const [k, c] of Object.entries(spec.choices ?? {})) if (Object.hasOwn(c.options, old[k] ?? '')) item[k] = old[k];
   item.tucked = old.tucked === true;
+  if (Array.isArray(old.art)) item.art = old.art.map((a) => checkGraphic(g, a)).filter(Boolean).slice(0, MOST);
+  if (typeof old.photo === 'string') item.photo = old.photo;
   if (/^#[0-9a-f]{6}$/i.test(old.colour)) item.colour = old.colour;
   item.worn = old.worn !== false;
 }
@@ -73,11 +78,15 @@ try {
   throw e;
 }
 const mannequin = createMannequin(studio);
-const views = Object.fromEntries(NAMES.map((g) => [g, createGarment(studio)]));
+const views = Object.fromEntries(NAMES.map((g) => [g, createGarment(studio, g, preparedImage)]));
 mannequin.setTone(TONES[state.tone]);
 studio.setBackdrop(DROPS[state.drop]);
 studio.look(0.42, state.body.height, true);
-NAMES.forEach((g) => views[g].dress(state[g]));
+const dress = (g) => {
+  views[g].dress(state[g]);
+  views[g].decorate(state[g].art);
+};
+NAMES.forEach(dress);
 
 let shown = false;
 const shaper = createShaper(
@@ -119,8 +128,9 @@ const travel = (from, to) => {
   Object.assign(fits, s.fits);
   for (const g of NAMES) {
     state[g] = s[g];
-    views[g].dress(state[g]);
+    dress(g);
     buildSurface[g]();
+    buildArt[g]();
   }
   paint();
   save();
@@ -225,7 +235,29 @@ const chips = (names, pick, active, radio) => {
 };
 const same = (names) => Object.fromEntries(names.map((n) => [n, n]));
 const buildSurface = {};
+const buildArt = {};
+let complain = 0;
+const say = (text) => {
+  status.textContent = text;
+  clearTimeout(complain);
+  complain = setTimeout(() => { if (status.textContent === text) status.textContent = ''; }, 6000);
+};
+const fileButton = (label, use) => {
+  const input = el('input', { type: 'file', accept: 'image/*' });
+  input.addEventListener('change', async () => {
+    const file = input.files[0];
+    input.value = '';
+    if (!file) return;
+    try {
+      await use(file);
+    } catch (e) {
+      say(e.message);
+    }
+  });
+  return el('label', { className: 'file' }, input, label);
+};
 const fitNotes = {};
+const addTo = {};
 
 for (const g of NAMES) {
   const spec = GARMENTS[g];
@@ -270,7 +302,7 @@ for (const g of NAMES) {
     reshape();
   });
   const part = (name, open, hint) => section(box.id, name, open, hint);
-  const redress = () => views[g].dress(item());
+  const redress = () => dress(g);
 
   // Fabric
   const colour = el('input', { type: 'color', id: `colour-${g}` });
@@ -360,6 +392,100 @@ for (const g of NAMES) {
     part(c.group, false, () => first.options[item()[Object.keys(spec.choices).find((q) => spec.choices[q] === first)]]).append(...(c.label ? [el('p', { className: 'sub', textContent: c.label })] : []), box2);
   }
 
+  // Graphics
+  const list = el('div');
+  const addGraphic = (img, more) => {
+    if (item().art.length >= MOST) return say(`Each garment can carry ${MOST} graphics. Remove one first.`);
+    // Start somewhere free, if there is anywhere.
+    const place = Object.keys(PLACES[g]).find((p) => !item().art.some((a) => a.place === p));
+    item().art.push(newGraphic(g, img, place, more));
+    buildArt[g]();
+    redress();
+    commit();
+    paint();
+  };
+  addTo[g] = addGraphic;
+  let artDraws = [];
+  buildArt[g] = () => {
+    artDraws.forEach((d) => painters.delete(d));
+    artDraws = [];
+    const keep = (fn) => {
+      const known = new Set(painters);
+      const made = fn();
+      for (const d of painters) if (!known.has(d)) artDraws.push(d);
+      return made;
+    };
+    list.replaceChildren(
+      ...item().art.map((_, i) =>
+        keep(() => {
+          const art = () => item().art[i] ?? {};
+          const preview = el('canvas', { width: 88, height: 88 });
+          const drawPreview = async () => {
+            const pic = await preparedImage(art().img, art().cut ?? 0);
+            const c = preview.getContext('2d');
+            c.clearRect(0, 0, 88, 88);
+            if (!pic) return;
+            const k = Math.min(88 / pic.width, 88 / pic.height);
+            c.drawImage(pic, (88 - pic.width * k) / 2, (88 - pic.height * k) / 2, pic.width * k, pic.height * k);
+          };
+          drawPreview();
+          const remove = el('button', { type: 'button', className: 'plain', textContent: 'Remove' });
+          remove.addEventListener('click', () => {
+            item().art.splice(i, 1);
+            buildArt[g]();
+            redress();
+            commit();
+            paint();
+          });
+          const pick = (key) => (name) => {
+            art()[key] = name;
+            if (key === 'place') Object.assign(art(), { x: 0, y: 0, size: PLACES[g][name].size });
+            redress();
+            commit();
+            paint();
+          };
+          return el('div', { className: 'art' },
+            el('div', { className: 'arthead' }, preview, remove),
+            chips(same(Object.keys(PLACES[g])), pick('place'), (n) => art().place === n, true),
+            chips(FINISHES, pick('finish'), (n) => art().finish === n, true),
+            ...Object.entries(GRAPHIC).map(([k, m]) =>
+              slider({
+                key: `${g}.art${i}.${k}`,
+                ...m,
+                get: () => art()[k] ?? 0,
+                set: (v) => (art()[k] = v),
+                original: () => (k === 'size' ? PLACES[g][art().place]?.size ?? 10 : 0),
+                change: () => {
+                  redress();
+                  if (k === 'cut') drawPreview();
+                },
+              }).row
+            )
+          );
+        })
+      )
+    );
+  };
+  part('Graphics', false, () => (item().art.length ? `${item().art.length} added` : 'None')).append(
+    fileButton('Add a logo or print', async (file) => addGraphic(await addImage(file))),
+    list
+  );
+
+  // Reference photo
+  const photoTools = el('div', { className: 'row' });
+  part('Reference photo', false, () => (item().photo ? 'Added' : 'None')).append(
+    el('p', { className: 'note', textContent: 'Keep a photo of the real thing beside the model. You can pick its colour, or cut a logo out of it.' }),
+    photoTools
+  );
+  const drop = el('button', { type: 'button', className: 'plain', textContent: 'Remove photo' });
+  drop.addEventListener('click', () => { item().photo = null; commit(); paint(); });
+  photoTools.append(fileButton('Choose a photo', async (file) => {
+    item().photo = await addImage(file, 1600);
+    commit();
+    paint();
+  }), drop);
+  painters.add(() => { drop.hidden = !item().photo; });
+
   const hints = {
     Body: () => `${cm(item().chest)} wide, ${cm(item().length)} long`,
     'Shoulders and sleeves': () => `${cm(item().shoulder)}, ${cm(item().sleeve)}`,
@@ -390,6 +516,89 @@ document.querySelectorAll('[data-preset]').forEach((b) =>
 );
 document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => studio.look(VIEWS[b.dataset.view], state.body.height)));
 
+// ---- Reference photo beside the model ----
+const ref = $('ref');
+const refCanvas = $('refphoto');
+let refId = null;
+let refMode = null;
+const setRefMode = (mode) => {
+  refMode = refMode === mode ? null : mode;
+  ref.classList.toggle('big', !!refMode);
+  $('refpick').setAttribute('aria-pressed', refMode === 'pick');
+  $('refcrop').setAttribute('aria-pressed', refMode === 'crop');
+  $('refhint').textContent = { pick: 'Click the cloth, away from shadows and shine.', crop: 'Drag a box round the logo.' }[refMode] ?? '';
+};
+const showRef = async () => {
+  const id = tab === 'body' ? null : state[tab].photo;
+  if (id === refId && !ref.hidden === !!id) return;
+  refId = id;
+  if (refMode) setRefMode(refMode);
+  const pic = id && (await getImage(id));
+  if (id !== refId) return;
+  ref.hidden = !pic;
+  if (!pic) return;
+  [refCanvas.width, refCanvas.height] = [pic.width, pic.height];
+  refCanvas.getContext('2d', { willReadFrequently: true }).drawImage(pic, 0, 0);
+};
+painters.add(showRef);
+$('refpick').addEventListener('click', () => setRefMode('pick'));
+$('refcrop').addEventListener('click', () => setRefMode('crop'));
+const refPoint = (e) => {
+  const b = refCanvas.getBoundingClientRect();
+  return [((e.clientX - b.left) / b.width) * refCanvas.width, ((e.clientY - b.top) / b.height) * refCanvas.height].map((v, i) => Math.min(i ? refCanvas.height : refCanvas.width, Math.max(0, v)));
+};
+let boxFrom = null;
+const cropBox = $('refbox');
+refCanvas.addEventListener('pointerdown', (e) => {
+  if (!refMode) return;
+  e.preventDefault();
+  const [x, y] = refPoint(e);
+  if (refMode === 'pick') {
+    // Average a small patch, so weave and noise don't decide the colour.
+    const r = Math.max(3, Math.round(refCanvas.width / 110));
+    const px = refCanvas.getContext('2d').getImageData(Math.max(0, x - r), Math.max(0, y - r), r * 2, r * 2).data;
+    const sum = [0, 0, 0];
+    let count = 0;
+    for (let i = 0; i < px.length; i += 4) {
+      if (px[i + 3] < 128) continue;
+      for (let c = 0; c < 3; c++) sum[c] += px[i + c];
+      count++;
+    }
+    if (!count) return;
+    state[tab].colour = `#${sum.map((v) => Math.round(v / count).toString(16).padStart(2, '0')).join('')}`;
+    dress(tab);
+    commit();
+    paint();
+    return;
+  }
+  boxFrom = [x, y];
+  refCanvas.setPointerCapture(e.pointerId);
+});
+const boxNow = (e) => {
+  const [x, y] = refPoint(e);
+  return [Math.min(x, boxFrom[0]), Math.min(y, boxFrom[1]), Math.abs(x - boxFrom[0]), Math.abs(y - boxFrom[1])];
+};
+refCanvas.addEventListener('pointermove', (e) => {
+  if (!boxFrom) return;
+  const [x, y, w, h] = boxNow(e);
+  const pc = (v, of) => `${(v / of) * 100}%`;
+  Object.assign(cropBox.style, { left: pc(x, refCanvas.width), top: pc(y, refCanvas.height), width: pc(w, refCanvas.width), height: pc(h, refCanvas.height) });
+  cropBox.hidden = false;
+});
+refCanvas.addEventListener('pointerup', async (e) => {
+  if (!boxFrom) return;
+  const [x, y, w, h] = boxNow(e).map(Math.round);
+  boxFrom = null;
+  cropBox.hidden = true;
+  if (w < 8 || h < 8) return;
+  const cut = Object.assign(document.createElement('canvas'), { width: w, height: h });
+  cut.getContext('2d').drawImage(refCanvas, x, y, w, h, 0, 0, w, h);
+  const g = tab;
+  addTo[g](await addImage(cut), { cut: 0.2 });
+  sections[`sections-${g}/Graphics`].open = true;
+  setRefMode('crop');
+});
+
 const showTab = (name, focus) => {
   tab = name;
   for (const t of TABS) {
@@ -398,6 +607,7 @@ const showTab = (name, focus) => {
     $(`panel-${t}`).hidden = t !== name;
   }
   mannequin.measure(null);
+  showRef();
   if (focus) $(`tab-${name}`).focus();
   save();
 };
@@ -460,7 +670,11 @@ function paint() {
   });
 }
 
-NAMES.forEach((g) => buildSurface[g]());
+NAMES.forEach((g) => { buildSurface[g](); buildArt[g](); });
 paint();
 showTab(tab);
 reshape(true);
+createPhotoMode(studio, say);
+
+// Forget pictures that no garment uses. Undo starts afresh on each visit.
+tidyImages(new Set(NAMES.flatMap((g) => [state[g].photo, ...state[g].art.map((a) => a.img)]).filter(Boolean)));

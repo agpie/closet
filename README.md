@@ -43,6 +43,9 @@ checks that a tape measure round the generated body reads the size you asked for
 | `src/garment/meshops.js` | Clean edges, smoothing, cloth thickness |
 | `src/garment/fabrics.js` | Fabric behaviour and generated knit and weave tiles |
 | `src/garment/view.js` | Fabric surface, seams, stitching and ribbing |
+| `src/garment/graphics.js` | Where logos and prints go |
+| `src/images.js` | Pictures you add, kept in this browser |
+| `src/photo.js` | Photo mode |
 | `src/shaper.js` | Quick shapes while dragging, settled ones after |
 
 Layers are built from the inside out: cloth sits at its own size, or just outside whatever is beneath it. Then each inner layer is pressed flat under the one above, and its hidden parts are removed.
@@ -56,5 +59,7 @@ Lengths are centimetres: x to the mannequin's left, y up, z forward. Clothes use
 - [x] Jumper over tee, to test layering
 - [x] Trousers and tucking
 - [x] Open jacket
-- [ ] More fabrics, logos, photo mode
+- [x] More fabrics, logos, photo mode
 - [ ] Saved items and the closet
+
+Smaller improvements to come back to are in [LATER.md](LATER.md).

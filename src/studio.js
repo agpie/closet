@@ -22,11 +22,13 @@ const halton = (i, b) => {
 export const VIEWS = { front: 0.0, side: Math.PI / 2, back: Math.PI };
 
 export function createStudio(canvas) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: true, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.toneMapping = THREE.NoToneMapping; // the output pass below rolls off highlights only
+
+  renderer.setClearColor(0x000000, 0);
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#8b9298');
@@ -118,20 +120,24 @@ export function createStudio(canvas) {
     depthWrite: false,
   });
   const outMat = new THREE.ShaderMaterial({
-    uniforms: { a: { value: null } },
+    uniforms: { a: { value: null }, cut: { value: 0 } },
     vertexShader,
-    fragmentShader: `varying vec2 vUv; uniform sampler2D a;
+    fragmentShader: `varying vec2 vUv; uniform sampler2D a; uniform float cut;
       float n(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       void main(){
         vec2 c = vUv - .5;
         // Colours pass through unchanged so clothes match what was picked;
         // only bright highlights are compressed.
-        vec3 v = texture2D(a, vUv).rgb * (1.12 - dot(c, c) * .34);
+        vec4 s = texture2D(a, vUv);
+        // Cut-outs have see-through edges: work on the true colour underneath.
+        float cover = clamp(s.a, 0., 1.);
+        vec3 v = cover > .001 ? s.rgb / cover * (1.12 - (cut > .5 ? .02 : dot(c, c) * .34)) : vec3(0.);
         float peak = max(v.r, max(v.g, v.b));
         if (peak > .72) { float soft = 1. - .28 * .28 / (peak - .44); v *= soft / peak; }
         gl_FragColor = vec4(v, 1.);
         #include <colorspace_fragment>
         gl_FragColor.rgb += (n(gl_FragCoord.xy) - .5) / 255.;
+        gl_FragColor = vec4(gl_FragColor.rgb * cover, cover);
       }`,
     depthTest: false,
     depthWrite: false,
@@ -146,6 +152,7 @@ export function createStudio(canvas) {
     renderer.render(quadScene, quadCam);
   };
 
+  let shooting = false;
   let n = 0;
   let w = 0;
   let h = 0;
@@ -156,7 +163,7 @@ export function createStudio(canvas) {
 
   const resize = () => {
     const box = canvas.parentElement.getBoundingClientRect();
-    if (!box.width || !box.height) return;
+    if (!box.width || !box.height || shooting) return;
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     renderer.setSize(box.width, box.height, false);
     [w, h] = [canvas.width, canvas.height];
@@ -190,6 +197,122 @@ export function createStudio(canvas) {
   };
   controls.addEventListener('start', () => { glide = null; });
 
+  // The lens. Blur comes from looking at the focus point from many places
+  // across an open aperture and averaging, which is what a real lens does.
+  const lens = { blur: 0, focus: null };
+  const home = new THREE.Vector3();
+  const facing = new THREE.Quaternion();
+  const [ahead, across, upward] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+
+  // Take sample n of a view: a window (x, y, ow, oh) of a full image fw by fh.
+  const expose = (fw, fh, x, y, ow, oh) => {
+    placeLights(n);
+    const [jx, jy] = n > 0 ? [halton(n, 2) - 0.5, halton(n, 3) - 0.5] : [0, 0];
+    camera.setViewOffset(fw, fh, x + jx, y + jy, ow, oh);
+    home.copy(camera.position);
+    facing.copy(camera.quaternion);
+    if (lens.blur && n > 0) {
+      camera.getWorldDirection(ahead);
+      across.setFromMatrixColumn(camera.matrixWorld, 0);
+      upward.setFromMatrixColumn(camera.matrixWorld, 1);
+      const depth = lens.focus ? lens.focus.clone().sub(home).dot(ahead) : home.distanceTo(controls.target) - 8;
+      const point = home.clone().addScaledVector(ahead, depth);
+      const r = lens.blur * depth * 0.022 * Math.sqrt((n * 0.618034) % 1);
+      const a = n * GOLDEN;
+      camera.position.addScaledVector(across, r * Math.cos(a)).addScaledVector(upward, r * Math.sin(a));
+      camera.up.copy(upward);
+      camera.lookAt(point);
+      camera.up.set(0, 1, 0);
+    }
+    renderer.setRenderTarget(shot);
+    renderer.render(scene, camera);
+    camera.position.copy(home);
+    camera.quaternion.copy(facing);
+    camera.updateMatrixWorld();
+    mixMat.uniforms.a.value = sumA.texture;
+    mixMat.uniforms.b.value = shot.texture;
+    // The first, harsher frame is dropped from the average.
+    mixMat.uniforms.w.value = n < 2 ? 1 : 1 / n;
+    pass(mixMat, sumB);
+    [sumA, sumB] = [sumB, sumA];
+    n++;
+  };
+
+  // The largest centred frame of a given shape inside the view, in view units.
+  const frameFor = (aspect) => {
+    const [cw, ch] = [canvas.clientWidth, canvas.clientHeight];
+    // Leave room for the controls along the bottom.
+    const [top, foot] = [16, 92];
+    const fw = Math.min(cw - 32, (ch - top - foot) * aspect);
+    return { x: (cw - fw) / 2, y: top + (ch - top - foot - fw / aspect) / 2, w: fw, h: fw / aspect };
+  };
+  // Pull back so whatever fills the view fits the frame instead. Returns a way back.
+  const fitFrame = (aspect) => {
+    glide = null;
+    const was = [camera.position.clone(), controls.target.clone()];
+    const f = frameFor(aspect);
+    const ch = canvas.clientHeight;
+    const k = Math.min(1.7, ch / f.h);
+    camera.position.sub(controls.target).multiplyScalar(k).add(controls.target);
+    const unit = (2 * camera.position.distanceTo(controls.target) * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / ch;
+    const down = (ch / 2 - (f.y + f.h / 2)) * unit;
+    camera.position.y -= down;
+    controls.target.y -= down;
+    controls.update();
+    invalidate();
+    return () => {
+      camera.position.copy(was[0]);
+      controls.target.copy(was[1]);
+      controls.update();
+      invalidate();
+    };
+  };
+  // Render a finished picture to a PNG, larger and cleaner than the live view.
+  const shoot = async ({ aspect, longest = 2700, samples = 160, cutout = false, progress }) => {
+    const f = frameFor(aspect);
+    const k = Math.min(longest, renderer.capabilities.maxTextureSize) / Math.max(f.w, f.h);
+    const [ow, oh] = [Math.round(f.w * k), Math.round(f.h * k)];
+    const backdrop = scene.background;
+    shooting = true;
+    try {
+      renderer.setPixelRatio(1);
+      renderer.setSize(ow, oh, false);
+      [shot, sumA, sumB].forEach((t) => t.setSize(ow, oh));
+      if (cutout) {
+        scene.background = null;
+        floor.visible = false;
+      }
+      outMat.uniforms.cut.value = cutout ? 1 : 0;
+      n = 0;
+      let breath = performance.now();
+      while (n < samples) {
+        expose(canvas.parentElement.clientWidth * k, canvas.parentElement.clientHeight * k, f.x * k, f.y * k, ow, oh);
+        if (performance.now() - breath > 60) {
+          progress?.(n / samples);
+          await new Promise(requestAnimationFrame);
+          breath = performance.now();
+        }
+      }
+      outMat.uniforms.a.value = sumA.texture;
+      pass(outMat, null);
+      return await new Promise((done, fail) => canvas.toBlob((b) => (b ? done(b) : fail(new Error('The picture could not be made.'))), 'image/png'));
+    } finally {
+      scene.background = backdrop;
+      floor.visible = true;
+      outMat.uniforms.cut.value = 0;
+      shooting = false;
+      resize();
+    }
+  };
+
+  // What is under a point of the view (0..1 across and down)?
+  const ray = new THREE.Raycaster();
+  const pick = (fx, fy) => {
+    camera.clearViewOffset();
+    ray.setFromCamera(new THREE.Vector2(fx * 2 - 1, 1 - fy * 2), camera);
+    return ray.intersectObjects(scene.children, true).find((q) => q.object !== floor && q.object.visible)?.point ?? null;
+  };
+
   let last = performance.now();
   const frame = (now = performance.now()) => {
     const dt = Math.min(0.05, (now - last) / 1000);
@@ -206,19 +329,8 @@ export function createStudio(canvas) {
     }
     controls.update();
     onFrame?.(camera);
-    if (n >= SAMPLES || !w) return;
-    placeLights(n);
-    if (n > 0) camera.setViewOffset(w, h, halton(n, 2) - 0.5, halton(n, 3) - 0.5, w, h);
-    else camera.clearViewOffset();
-    renderer.setRenderTarget(shot);
-    renderer.render(scene, camera);
-    mixMat.uniforms.a.value = sumA.texture;
-    mixMat.uniforms.b.value = shot.texture;
-    // The first, harsher frame is dropped from the average.
-    mixMat.uniforms.w.value = n < 2 ? 1 : 1 / n;
-    pass(mixMat, sumB);
-    [sumA, sumB] = [sumB, sumA];
-    n++;
+    if (n >= (lens.blur ? SAMPLES * 2 : SAMPLES) || !w || shooting) return;
+    expose(w, h, 0, 0, w, h);
     outMat.uniforms.a.value = sumA.texture;
     pass(outMat, null);
   };
@@ -231,6 +343,14 @@ export function createStudio(canvas) {
     invalidate,
     look,
     step: frame,
+    shoot,
+    pick,
+    frameFor,
+    fitFrame,
+    setLens(next) {
+      Object.assign(lens, next);
+      invalidate();
+    },
     get samples() { return n; },
     set onFrame(f) { onFrame = f; },
     setBackdrop(c) {
