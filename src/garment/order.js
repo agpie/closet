@@ -3,8 +3,9 @@
 const TOPS = ['tee', 'jumper'];
 export function layerOrder(clothes) {
   const tops = TOPS.filter((k) => clothes?.[k]);
-  if (!clothes?.trousers) return { order: tops, tucked: [] };
+  const outer = clothes?.jacket ? ['jacket'] : [];
+  if (!clothes?.trousers) return { order: [...tops, ...outer], tucked: [] };
   const last = tops.findLastIndex((k) => clothes[k].tucked);
   const tucked = tops.slice(0, last + 1);
-  return { order: [...tucked, 'trousers', ...tops.slice(last + 1)], tucked };
+  return { order: [...tucked, 'trousers', ...tops.slice(last + 1), ...outer], tucked };
 }

@@ -48,8 +48,8 @@ test('a tucked tee ends at the waistband and an untucked one covers it', () => {
   const body = (r) => bounds(r.garments.tee, (i) => r.garments.tee.edge[i * 4 + 3] < 0)[0];
   assert.ok(body(tucked) > waist(tucked) - 7, 'tucked tee shows below the waistband');
   assert.ok(body(loose) < waist(tucked) - 15, 'untucked tee stops too high');
-  assert.ok(!loose.garments.trousers.button, 'the button should be hidden under a loose tee');
-  assert.ok(tucked.garments.trousers.button, 'the button should show with a tucked tee');
+  assert.ok(!loose.garments.trousers.buttons, 'the button should be hidden under a loose tee');
+  assert.ok(tucked.garments.trousers.buttons, 'the button should show with a tucked tee');
 });
 
 test('every trouser limit builds on both bodies', () => {

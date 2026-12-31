@@ -1,14 +1,75 @@
 // How garments share space: pressing inner layers flat, hiding what is covered.
 import { clamp, lerp } from '../body/field.js';
-import { edges, finish } from './meshops.js';
+import { clip, edges, finish, normals } from './meshops.js';
 
 // Give a finished surface its thickness and pack it for drawing.
 export function pack(g) {
   const W = g.attrs[2].data;
   // You can only see the inside of cloth near an opening.
-  const done = finish(g.p, g.t, g.attrs, g.thickness, (v) => Math.min(W[v * 4], W[v * 4 + 1], W[v * 4 + 2]) < 12);
-  const out = { positions: done.positions, normals: done.normals, index: done.index, flat: done.attrs[0], tube: done.attrs[1], edge: done.attrs[2], trim: done.attrs[3], kind: g.kind, collar: g.collar, rib: g.rib, cuffRib: g.cuffRib, fit: g.fit };
-  return g.kind === 'bottom' ? withFittings({ ...out, ring: g.ring, turnup: g.turnup }, g) : out;
+  const done = finish(g.p, g.t, g.attrs.slice(0, 4), g.thickness, (v) => (g.jacket && W[v * 4 + 3] < 0) || Math.min(W[v * 4], W[v * 4 + 1], W[v * 4 + 2]) < 12);
+  let out = shape(done);
+  if (g.attrs[4]) out = joined(out, flap(g));
+  out = { ...out, kind: g.kind, collar: g.collar, rib: g.rib, cuffRib: g.cuffRib, fit: g.fit, jacket: g.front };
+  if (g.kind === 'bottom') return withFittings({ ...out, ring: g.ring, turnup: g.turnup, tailored: g.tailored }, g);
+  if (g.jacket) out.buttons = jacketButtons(g);
+  return out;
+}
+
+const shape = (d) => ({ positions: d.positions, normals: d.normals, index: d.index, flat: d.attrs[0], tube: d.attrs[1], edge: d.attrs[2], trim: d.attrs[3] });
+function joined(a, b) {
+  const out = {};
+  for (const k of Object.keys(a)) {
+    out[k] = new a[k].constructor(a[k].length + b[k].length);
+    out[k].set(a[k]);
+    out[k].set(k === 'index' ? b[k].map((i) => i + a.positions.length / 3) : b[k], a[k].length);
+  }
+  return out;
+}
+
+// The collar and lapels: a second layer of the jacket's own surface, rolling
+// out from the fold and lying just above the cloth beneath.
+function flap(g) {
+  const F = g.attrs[4].data;
+  const cut = clip(g.p, g.t, g.attrs, (v) => F[v * 2]);
+  const nor = normals(cut.p, cut.t);
+  const [, , edge, trims, own] = cut.attrs;
+  const p = cut.p.map((v, q) => {
+    const i = (q / 3) | 0;
+    const fold = own.data[i * 2 + 1];
+    const lift = (0.16 + g.thickness * 2.1) * Math.sqrt(clamp(fold / 0.9, 0, 1)) + 0.12 * clamp(fold / 4, 0, 1);
+    return v + nor[q] * lift;
+  });
+  for (let i = 0; i < p.length / 3; i++) {
+    // Relabel the edges so the flap gets its own line of topstitching.
+    edge.data[i * 4] = edge.data[i * 4 + 1] = 50;
+    edge.data[i * 4 + 2] = Math.max(own.data[i * 2], 0) + 0.02;
+    trims.data[i * 4 + 1] = trims.data[i * 4 + 2] = trims.data[i * 4 + 3] = 99;
+  }
+  return shape(finish(p, cut.t, cut.attrs.slice(0, 4), g.thickness));
+}
+
+// Buttons sit down one front edge, on the wearer's right.
+function jacketButtons(g) {
+  if (g.front.closure !== 'Buttons') return [];
+  const [E, T] = [g.attrs[2].data, g.attrs[3].data];
+  const { breakY, lapel, length } = g.front;
+  const top = lapel ? breakY - 1.5 : g.hemY + length - 14;
+  const count = lapel ? 2 : Math.max(3, Math.round(length / 12));
+  const gap = lapel ? 11 : (top - g.hemY - 7) / (count - 1);
+  const nor = normals(g.p, g.t);
+  const out = [];
+  for (let k = 0; k < count; k++) {
+    const y = top - gap * k;
+    let best = Infinity;
+    let at = 0;
+    for (let i = 0; i < g.p.length / 3; i++) {
+      if (g.p[i * 3] > 0 || T[i * 4 + 3] > 6) continue;
+      const d = (E[i * 4] + g.hemY - y) ** 2 + (T[i * 4 + 3] - 1.7) ** 2;
+      if (d < best) [best, at] = [d, i];
+    }
+    if (best < 4) out.push({ at: g.p.slice(at * 3, at * 3 + 3), facing: Array.from(nor.slice(at * 3, at * 3 + 3)), size: lapel ? 1.15 : 0.95 });
+  }
+  return out;
 }
 
 // Belt loops and a button, placed on the settled waistband.
@@ -75,8 +136,8 @@ function withFittings(out, g) {
     tube: join(out.tube, fill(2, () => 0)),
     // Far from every edge, so no seams are drawn on them.
     edge: join(out.edge, fill(4, (i, c) => (c === 3 ? -50 : 50))),
-    trim: join(out.trim, fill(3, () => 99)),
-    button: g.p.slice(button * 3, button * 3 + 3),
+    trim: join(out.trim, fill(4, () => 99)),
+    buttons: [{ at: g.p.slice(button * 3, button * 3 + 3), facing: [0, 0, 1], size: 0.86, metal: !g.tailored }],
   };
 }
 
@@ -87,6 +148,7 @@ export function tuckUnder(inner, outer) {
   const grid = new Map();
   const P = outer.p;
   const E = outer.attrs[2].data;
+  const T = outer.attrs[3].data;
   const key = (x, y, z) => (Math.floor(x / cell) + 200) * 1e6 + (Math.floor(y / cell) + 200) * 1e3 + Math.floor(z / cell) + 200;
   for (let i = 0; i < P.length / 3; i++) {
     const k = key(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]);
@@ -125,19 +187,27 @@ export function tuckUnder(inner, outer) {
   const IE = inner.attrs[2].data;
   const p = inner.p.slice();
   const n = p.length / 3;
-  const hidden = new Uint8Array(n);
+  // Anything already out of sight under a closer layer can be skipped.
+  const hidden = inner.hidden ? inner.hidden.slice() : new Uint8Array(n);
   const fixed = new Uint8Array(n);
   const shift = new Float64Array(n * 3);
   const dir = [0, 0, 0];
   for (let i = 0; i < n; i++) {
     const [x, y, z] = [p[i * 3], p[i * 3 + 1], p[i * 3 + 2]];
+    if (hidden[i]) continue;
     const up = y - outer.hemY;
+    // Through an open front you see the layer beneath, so leave it alone there.
+    const gape = outer.jacket && z > cz ? outer.gapeAt(y) : -99;
+    if (Math.abs(x) < gape - 0.3) continue;
     if ((inner.kind === 'bottom' || IE[i * 4 + 3] < 0) && y < outer.chestY - 1) {
       const rho = Math.hypot(x, z - cz);
       const at = ((Math.atan2(x, z - cz) + Math.PI) / (2 * Math.PI)) * SPOKES - 0.5;
       const c0 = Math.floor(at);
       const row = smooth[clamp(Math.floor(up + 0.5), 0, rowsUp - 1)];
       const edge = lerp(row[(c0 + SPOKES) % SPOKES], row[(c0 + 1) % SPOKES], at - c0);
+      // Nothing covers this spot: it shows through an open front.
+      if (!(edge < 1e6)) continue;
+      const covered = Math.abs(x) > gape + 4;
       // Below the outer hem the inner layer opens out again, but gradually.
       const limit = edge - outer.thickness - 0.16 + Math.max(0, -up) * (inner.kind === 'bottom' ? 0.4 : 0.22);
       if (rho > limit) {
@@ -145,12 +215,12 @@ export function tuckUnder(inner, outer) {
         shift[i * 3 + 2] = ((z - cz) / rho) * (limit - rho);
       }
       if (up > -1.3) fixed[i] = 1;
-      if (up > 4) hidden[i] = 1;
+      if (up > 4 && covered) hidden[i] = 1;
       continue;
     }
     let near = -1;
-    let best = 100;
-    for (let q = 0; q <= 5 && (near < 0 || (q - 1) * cell < Math.sqrt(best)); q++)
+    let best = 36;
+    for (let q = 0; q <= 3 && (near < 0 || (q - 1) * cell < Math.sqrt(best)); q++)
       for (let a = -q; a <= q; a++)
         for (let b = -q; b <= q; b++)
           for (let c = -q; c <= q; c++) {
@@ -163,7 +233,7 @@ export function tuckUnder(inner, outer) {
     if (near < 0) continue;
     const e = near * 4;
     const sleeve = E[e + 3] > 0;
-    const depth = Math.min(sleeve ? E[e + 1] : E[e], E[e + 2]);
+    const depth = Math.min(sleeve ? E[e + 1] : E[e], E[e + 2], sleeve ? 99 : T[e + 3]);
     // Past the outer layer's edge the inner one is free.
     if (depth < 0.15) continue;
     fixed[i] = 1;
@@ -190,7 +260,7 @@ export function tuckUnder(inner, outer) {
         sum[b * 3 + c] += shift[a * 3 + c];
       }
     }
-    for (let i = 0; i < n; i++) if (!fixed[i]) for (let c = 0; c < 3; c++) shift[i * 3 + c] = (sum[i * 3 + c] / count[i]) * 0.995;
+    for (let i = 0; i < n; i++) if (!fixed[i]) for (let c = 0; c < 3; c++) shift[i * 3 + c] = (sum[i * 3 + c] / (count[i] || 1)) * 0.995;
   }
   for (let i = 0; i < n; i++) {
     for (let c = 0; c < 3; c++) p[i * 3 + c] += shift[i * 3 + c];
@@ -218,7 +288,7 @@ export function tuckInto(top, bottom) {
   }
   for (let c = 0; c < SPOKES; c++) if (ring[c] > 1e6) ring[c] = ring[(c + SPOKES - 1) % SPOKES];
   const p = top.p.slice();
-  const hidden = new Uint8Array(p.length / 3);
+  const hidden = top.hidden ? top.hidden.slice() : new Uint8Array(p.length / 3);
   const W = top.attrs[2].data;
   for (let i = 0; i < p.length / 3; i++) {
     if (W[i * 4 + 3] > 0) continue;
@@ -239,5 +309,5 @@ export function tuckInto(top, bottom) {
   }
   const t = [];
   for (let i = 0; i < top.t.length; i += 3) if (!(hidden[top.t[i]] && hidden[top.t[i + 1]] && hidden[top.t[i + 2]])) t.push(top.t[i], top.t[i + 1], top.t[i + 2]);
-  return { ...top, p, t };
+  return { ...top, p, t, hidden };
 }

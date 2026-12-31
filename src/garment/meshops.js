@@ -92,8 +92,12 @@ export function largest(m) {
 }
 
 // Unique edges, each with the one or two corners facing it.
+const known = new WeakMap();
 export function edges(t, n) {
+  // Several steps ask about the same triangles, so remember the answer.
+  if (known.has(t)) return known.get(t);
   const map = new Map();
+  known.set(t, map);
   for (let i = 0; i < t.length; i += 3)
     for (let c = 0; c < 3; c++) {
       const a = t[i + c];
@@ -203,6 +207,43 @@ export function relax(m, passes, still) {
   return p;
 }
 
+// Keep the part of a surface where `inside` is positive, cutting through
+// triangles and carrying every attribute along.
+export function clip(p, t, attrs, inside) {
+  const out = { p: [], t: [], attrs: attrs.map((a) => ({ ...a, data: [] })) };
+  const ids = new Map();
+  const put = (key, from) => {
+    if (!ids.has(key)) {
+      ids.set(key, out.p.length / 3);
+      const [a, b, f] = from;
+      for (let c = 0; c < 3; c++) out.p.push(p[a * 3 + c] + (p[b * 3 + c] - p[a * 3 + c]) * f);
+      attrs.forEach(({ size, data, period }, k) => {
+        for (let c = 0; c < size; c++) {
+          const x = data[a * size + c];
+          let y = data[b * size + c];
+          if (c === 0 && period) y -= Math.round((y - x) / period) * period;
+          out.attrs[k].data.push(x + (y - x) * f);
+        }
+      });
+    }
+    return ids.get(key);
+  };
+  for (let i = 0; i < t.length; i += 3) {
+    const poly = [];
+    for (let c = 0; c < 3; c++) {
+      const a = t[i + c];
+      const b = t[i + ((c + 1) % 3)];
+      if (inside(a) >= 0) poly.push(put(a, [a, a, 0]));
+      if (inside(a) >= 0 !== inside(b) >= 0) {
+        const [lo, hi] = a < b ? [a, b] : [b, a];
+        poly.push(put(`${lo}-${hi}`, [lo, hi, inside(lo) / (inside(lo) - inside(hi))]));
+      }
+    }
+    for (let c = 1; c + 1 < poly.length; c++) out.t.push(poly[0], poly[c], poly[c + 1]);
+  }
+  return out;
+}
+
 export function normals(p, t) {
   const n = new Float32Array(p.length);
   for (let i = 0; i < t.length; i += 3) {
@@ -237,7 +278,8 @@ export function finish(p, t, attrs, thickness, seen = () => true) {
   const ids = new Map();
   const n = p.length / 3;
   const put = (v, wraps, side) => {
-    const key = `${v},${wraps.join()},${side}`;
+    let key = v * 2 + side;
+    for (const w of wraps) key = key * 5 + w + 2;
     if (ids.has(key)) return ids.get(key);
     const id = pos.length / 3;
     ids.set(key, id);

@@ -56,7 +56,7 @@ test('a tee underneath makes a slim jumper sit further out', () => {
 });
 
 test('every jumper limit and neckline builds', () => {
-  const { measures, necks } = GARMENTS.jumper;
+  const { measures, choices: { neck: { options: necks } } } = GARMENTS.jumper;
   for (const body of Object.values(PRESETS)) {
     for (const [k, m] of Object.entries(measures))
       for (const v of [m.min, m.max]) {

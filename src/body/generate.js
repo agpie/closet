@@ -1,6 +1,6 @@
 // Measurements in, meshes out. Used by the worker and by the tests.
 import { buildBody, handParts } from './body.js';
-import { mesh } from './mesher.js';
+import { distanceLookup, mesh } from './mesher.js';
 import { clothOf } from '../garment/fabrics.js';
 import { makeBottom, waistbandOf } from '../garment/bottom.js';
 import { pack, tuckInto, tuckUnder } from '../garment/layers.js';
@@ -13,7 +13,7 @@ const handMesh = (h) => (hands[h] ??= mesh(handParts(), { min: [-6, -20, -6], ma
 let last = { key: '' };
 const built = {};
 
-// clothes: { tee, jumper, trousers }; leave one out to go without it.
+// clothes: { tee, jumper, trousers, jacket }; leave one out to go without it.
 export function generate(params, quality = 'fine', clothes = {}) {
   const { order, tucked } = layerOrder(clothes);
   const pose = { ...params, armOut: Math.max(0, ...order.filter((k) => k !== 'trousers').map((k) => armClearance(clothes[k], params))) };
@@ -69,5 +69,7 @@ function bodyOnly(params, quality) {
     },
     limits: { inseam: [H * 0.4, H * 0.51], arm: [H * 0.29, H * 0.4] },
   };
+  // Shared by every garment: how far any point is from the skin.
+  b.touch = distanceLookup(b.parts, { min: [0, -4, -40], max: [H * 0.32 + 16, H, 44] }, fine ? 1 : 1.5);
   return { b, out };
 }

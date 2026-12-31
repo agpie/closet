@@ -34,10 +34,10 @@ checks that a tape measure round the generated body reads the size you asked for
 | File | Job |
 | --- | --- |
 | `src/garment/specs.js` | What each garment can be: measurements, fits, necklines, fabrics |
-| `src/garment/top.js` | Flat-lay measurements to a tee or jumper |
+| `src/garment/top.js` | Flat-lay measurements to a tee, jumper or open jacket |
 | `src/garment/bottom.js` | Flat-lay measurements to trousers |
 | `src/garment/order.js` | What goes under what, including tucking in |
-| `src/garment/layers.js` | Presses layers together, hides covered parts, adds belt loops |
+| `src/garment/layers.js` | Presses layers together, hides covered parts, adds collars, belt loops and buttons |
 | `src/garment/rings.js` | Reads the body as rings that cloth is fitted round |
 | `src/garment/cloth.js` | Short cloth simulation, run once when you stop editing |
 | `src/garment/meshops.js` | Clean edges, smoothing, cloth thickness |
@@ -55,6 +55,6 @@ Lengths are centimetres: x to the mannequin's left, y up, z forward. Clothes use
 - [x] Tee, with fit controls and the first fabrics
 - [x] Jumper over tee, to test layering
 - [x] Trousers and tucking
-- [ ] Open jacket
+- [x] Open jacket
 - [ ] More fabrics, logos, photo mode
 - [ ] Saved items and the closet

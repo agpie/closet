@@ -14,6 +14,9 @@ export const FABRICS = {
   Chino: { tile: 'twill', unit: 'threads', density: [16, 44, 28], thickness: 0.1, fuzz: 0.12, cling: 0.15, bend: 0.6, weight: 1.2, relief: 0.7, relax: 5 },
   Corduroy: { tile: 'cord', unit: 'ridges', density: [2, 8, 3.2], thickness: 0.18, fuzz: 0.7, cling: 0.15, bend: 0.8, weight: 1.4, relief: 1.7, relax: 7 },
   Wool: { tile: 'plain', unit: 'threads', density: [14, 36, 24], thickness: 0.11, fuzz: 0.45, cling: 0.15, bend: 0.5, weight: 1.3, relief: 0.6, relax: 8 },
+  Canvas: { tile: 'plain', unit: 'threads', density: [8, 24, 13], thickness: 0.15, fuzz: 0.08, cling: 0.1, bend: 0.9, weight: 1.4, relief: 0.9, relax: 8 },
+  Leather: { tile: 'leather', unit: 'grains', density: [3, 14, 7], thickness: 0.16, fuzz: 0, cling: 0.1, bend: 0.95, weight: 1.6, relief: 0.75, relax: 9, roughness: 0.46, shine: 0.75 },
+  Nylon: { tile: 'plain', unit: 'threads', density: [20, 60, 40], thickness: 0.1, fuzz: 0, cling: 0.15, bend: 0.5, weight: 0.9, relief: 0.35, relax: 3, roughness: 0.4, shine: 0.6 },
   Sweatshirt: { tile: 'jersey', unit: 'stitches', density: [8, 18, 12], thickness: 0.24, fuzz: 0.45, cling: 0.25, bend: 0.75, weight: 1.4, relief: 0.8, relax: 8 },
 };
 
@@ -70,6 +73,22 @@ const HEIGHTS = {
     const ridge = (v) => Math.pow(1 - 2 * Math.abs(wrap(v)) * 0.98, 0.5) * 0 + Math.exp(-((wrap(v) / 0.17) ** 2));
     const fine = 0.1 * Math.abs(Math.sin(y * 6 * Math.PI)) * Math.abs(Math.sin(x * 6 * Math.PI));
     return [Math.max(ridge(x), ridge(y) * 0.92) * 2 + fine, Math.floor(y * 6)];
+  },
+  // Pebbled grain: distance to the nearest of a scatter of points.
+  leather(x, y) {
+    const spot = (i, j, k) => {
+      const v = Math.sin(((i + 8) % 8) * 127.1 + ((j + 8) % 8) * 311.7 + k * 74.7) * 43758.5453;
+      return v - Math.floor(v);
+    };
+    let [a, b, id] = [9, 9, 0];
+    for (let i = -1; i <= 1; i++)
+      for (let j = -1; j <= 1; j++) {
+        const [cx, cy] = [Math.floor(x) + i, Math.floor(y) + j];
+        const d = Math.hypot(cx + spot(cx, cy, 1) - x, cy + spot(cx, cy, 2) - y);
+        if (d < a) [b, a, id] = [a, d, ((cx + 8) % 8) * 8 + ((cy + 8) % 8)];
+        else if (d < b) b = d;
+      }
+    return [Math.min(1, (b - a) * 2.6) * 0.8, id];
   },
   cord(x, y) {
     const pile = 0.08 * Math.sin(y * 9.4 * Math.PI + Math.sin(x * 5) * 2);

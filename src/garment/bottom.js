@@ -1,7 +1,7 @@
 // Trousers, from the measurements you would take of a pair laid flat.
 import { clamp, combine, lerp, loft, smax, smin, smoothstep } from '../body/field.js';
 import { outline } from '../body/body.js';
-import { distanceLookup, mesh } from '../body/mesher.js';
+import { mesh } from '../body/mesher.js';
 import { settle } from './cloth.js';
 import { largest, relax, subdivide, trim } from './meshops.js';
 import { ANGLES, bulkAt, lookup, ringAt, TAU } from './rings.js';
@@ -113,7 +113,7 @@ export function makeBottom(t, b, cloth, quality, under = null) {
   m = largest(m);
 
   const skin = 0.14 + cloth.thickness;
-  const touch = distanceLookup(b.parts, { min: [0, -4, -34 * u], max: [reach + 6, top + 14, 38 * u] }, fine ? 1 : 1.5);
+  const touch = b.touch;
   let rest = m;
   {
     const start = R.map((q) => q.reduce((sum, v, k) => {
@@ -177,9 +177,9 @@ export function makeBottom(t, b, cloth, quality, under = null) {
     front.push(side * lerp(l.cx + lr * Math.atan2(ax - l.cx, z - l.cz), ring * Math.atan2(ax, z - cz), hip), y);
     back.push(side * lerp(l.cx + lr * Math.atan2(ax - l.cx, l.cz - z), ring * Math.atan2(ax, cz - z), hip), y);
     edge.push(y - hemY, y - hemY, topAt(z) - y, lerp(l.cz, cz, hip) - z);
-    trims.push(Math.atan2(x, z - cz) * ring, y > crotch - 2 ? x : 99, 99);
+    trims.push(Math.atan2(x, z - cz) * ring, y > crotch - 2 ? x : 99, 99, 99);
   }
-  let attrs = [{ size: 2, data: front }, { size: 2, data: back }, { size: 4, data: edge }, { size: 3, data: trims, period: TAU * ring }];
+  let attrs = [{ size: 2, data: front }, { size: 2, data: back }, { size: 4, data: edge }, { size: 4, data: trims, period: TAU * ring }];
   if (fine) ({ mesh: m, attrs } = subdivide(m, attrs));
 
   const dir = [0, 0, 0];
@@ -204,7 +204,7 @@ export function makeBottom(t, b, cloth, quality, under = null) {
     // The floor, and the gap between the legs.
     m.p[i + 1] = Math.max(m.p[i + 1], 0.85);
     if (attrs[0].data[(i / 3) * 2 + 1] < crotch - 7) {
-      const s = attrs[3].data[i] < 0 ? -1 : 1;
+      const s = attrs[3].data[(i / 3) * 4] < 0 ? -1 : 1;
       if (m.p[i] * s < 0.2) m.p[i] = 0.2 * s;
     }
   }
@@ -224,6 +224,7 @@ export function makeBottom(t, b, cloth, quality, under = null) {
     topAt,
     touch,
     turnup: t.turnup,
+    tailored: t.style === 'Tailored',
     under: { stack: [...(under?.stack ?? []), [top, skin + baseAt(top - 5) + 0.12 + clamp(spare(hipY), 0, 30) * 0.012]], sleeveEnd: under?.sleeveEnd ?? 0 },
     fit: [['waist', spare(top - 2)], ['hips', spare(hipY)], ['thigh', t.thigh * 2 - b.params.thigh]],
   };

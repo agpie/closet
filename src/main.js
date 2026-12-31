@@ -49,7 +49,7 @@ for (const g of NAMES) {
   if (!old || typeof old !== 'object') continue;
   if (spec.fabrics.includes(old.fabric)) Object.assign(item, { fabric: old.fabric }, usual(old.fabric));
   for (const [k, q] of Object.entries({ ...spec.measures, ...surfaceRange(item.fabric) })) item[k] = inRange(old[k], q, item[k]);
-  if (spec.necks && Object.hasOwn(spec.necks, old.neck ?? '')) item.neck = old.neck;
+  for (const [k, c] of Object.entries(spec.choices ?? {})) if (Object.hasOwn(c.options, old[k] ?? '')) item[k] = old[k];
   item.tucked = old.tucked === true;
   if (/^#[0-9a-f]{6}$/i.test(old.colour)) item.colour = old.colour;
   item.worn = old.worn !== false;
@@ -241,11 +241,11 @@ for (const g of NAMES) {
   const box = el('div', { id: `sections-${g}` });
   const tuck = el('input', { type: 'checkbox', id: `tuck-${g}` });
   const tuckRow = el('label', { className: 'switch' }, tuck, ' Tuck it in');
-  if (!spec.bottom) {
+  if (!spec.bottom && !spec.outer) {
     tuck.addEventListener('change', () => {
       item().tucked = tuck.checked;
       // Whatever is underneath goes in too, and untucking frees what is on top.
-      const tops = NAMES.filter((k) => !GARMENTS[k].bottom);
+      const tops = NAMES.filter((k) => !GARMENTS[k].bottom && !GARMENTS[k].outer);
       const at = tops.indexOf(g);
       tops.forEach((k, i) => {
         if (tuck.checked ? i < at : i > at) state[k].tucked = tuck.checked;
@@ -259,7 +259,7 @@ for (const g of NAMES) {
       tuckRow.hidden = !NAMES.some((k) => GARMENTS[k].bottom && state[k].worn) || !item().worn;
     });
   }
-  panel.append(el('label', { className: 'switch' }, worn, ` Wear the ${spec.label.toLowerCase()}`), ...(spec.bottom ? [] : [tuckRow]), box);
+  panel.append(el('label', { className: 'switch' }, worn, ` Wear the ${spec.label.toLowerCase()}`), ...(spec.bottom || spec.outer ? [] : [tuckRow]), box);
   $('panel-body').before(panel);
   painters.add(() => { worn.checked = item().worn; });
   worn.addEventListener('change', () => {
@@ -327,7 +327,7 @@ for (const g of NAMES) {
     chips(same(Object.keys(spec.fits)), (name) => {
       fits[g] = name;
       Object.assign(item(), spec.fits[name]);
-      if (spec.necks && item().neck !== 'Crew') neckDefaults();
+      if (spec.measures.neckDrop && item().neck !== 'Crew') neckDefaults();
       commit();
       paint();
       reshape();
@@ -335,22 +335,30 @@ for (const g of NAMES) {
     fitNotes[g]
   );
 
-  // Neckline: a V needs depth, and a roll needs height, to read as one.
+  // Some choices only read as themselves with the right proportions.
   const neckDefaults = () => {
+    if (spec.outer) {
+      const ribbed = item().neck === 'Stand';
+      Object.assign(item(), { rib: ribbed ? 6 : 0, cuffRib: ribbed ? 6 : 0, collar: { Shirt: 5, Lapel: 4.5, Stand: 4 }[item().neck] });
+      item().cuff = ribbed ? 9.5 : spec.fits[fits[g]].cuff;
+      return;
+    }
     const f = spec.fits[fits[g]];
     item().neckDrop = item().neck === 'V' ? Math.max(f.neckDrop, 15) : f.neckDrop;
     item().collar = item().neck === 'Roll' ? 7 : f.collar;
   };
-  if (spec.necks) part('Neckline', false, () => spec.necks[item().neck]).append(
-    chips(spec.necks, (name) => {
-      if (item().neck === name) return;
-      item().neck = name;
-      neckDefaults();
+  for (const [k, c] of Object.entries(spec.choices ?? {})) {
+    const box2 = chips(c.options, (name) => {
+      if (item()[k] === name) return;
+      item()[k] = name;
+      if (k === 'neck') neckDefaults();
       commit();
       paint();
       reshape();
-    }, (name) => item().neck === name, true)
-  );
+    }, (name) => item()[k] === name, true);
+    const first = Object.values(spec.choices).find((q) => q.group === c.group);
+    part(c.group, false, () => first.options[item()[Object.keys(spec.choices).find((q) => spec.choices[q] === first)]]).append(...(c.label ? [el('p', { className: 'sub', textContent: c.label })] : []), box2);
+  }
 
   const hints = {
     Body: () => `${cm(item().chest)} wide, ${cm(item().length)} long`,
@@ -359,9 +367,12 @@ for (const g of NAMES) {
     Legs: () => `${cm(item().inseam)} long, ${cm(item().hem)} hem`,
   };
   for (const [k, m] of Object.entries(spec.measures))
-    part(m.group, false, hints[m.group]).append(
-      slider({ key: `${g}.${k}`, ...m, unit: 'cm', get: () => item()[k], set: (v) => (item()[k] = v), original: () => spec.fits[fits[g]][k], change: () => reshape() }).row
-    );
+  {
+    const { row } = slider({ key: `${g}.${k}`, ...m, unit: 'cm', get: () => item()[k], set: (v) => (item()[k] = v), original: () => spec.fits[fits[g]][k] ?? spec.start[k], change: () => reshape() });
+    // Lapel width, for one, means nothing without lapels.
+    if (m.only) painters.add(() => { row.hidden = Object.entries(m.only).some(([q, v]) => item()[q] !== v); });
+    part(m.group, false, hints[m.group]).append(row);
+  }
 }
 
 const type = $('m-type');

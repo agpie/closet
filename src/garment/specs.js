@@ -23,6 +23,12 @@ const JUMPER_FITS = rows(['chest', 'hem', 'length', 'shoulder', 'sleeve', 'bicep
   Oversized: [69, 58, 72, 61, 57, 24, 10.5, 19, 10, 3, 7, 7],
 });
 
+const JACKET_FITS = rows(['chest', 'waist', 'hem', 'length', 'open', 'shoulder', 'sleeve', 'bicep', 'cuff'], {
+  Slim: [53, 50, 52, 68, 10, 45, 62, 18, 12],
+  Regular: [58, 56, 57, 70, 12, 47, 62, 20.5, 13],
+  Boxy: [64, 64, 63, 64, 14, 54, 59, 23, 15],
+  Oversized: [70, 70, 69, 76, 16, 60, 58, 25, 16],
+});
 const TROUSER_FITS = rows(['waist', 'hip', 'rise', 'thigh', 'knee', 'hem', 'inseam', 'turnup'], {
   Slim: [45, 51, 26, 30, 20.5, 17, 78, 0],
   Straight: [46, 53, 28, 32, 23.5, 21, 78, 0],
@@ -45,7 +51,7 @@ export const GARMENTS = {
       collar: { group: 'Neckline', label: 'Collar height', min: 0.8, max: 4 },
     },
     fits: TEE_FITS,
-    necks: { Crew: 'Crew neck', V: 'V-neck' },
+    choices: { neck: { group: 'Neckline', options: { Crew: 'Crew neck', V: 'V-neck' } } },
     fabrics: ['Jersey', 'Rib', 'Waffle', 'Linen', 'Twill'],
     start: { ...TEE_FITS.Regular, neck: 'Crew', ...surface('Jersey'), heather: 0, colour: '#5c5f3e' },
   },
@@ -65,7 +71,7 @@ export const GARMENTS = {
       collar: { group: 'Neckline', label: 'Collar height', min: 1, max: 9 },
     },
     fits: JUMPER_FITS,
-    necks: { Crew: 'Crew neck', V: 'V-neck', Roll: 'Roll neck' },
+    choices: { neck: { group: 'Neckline', options: { Crew: 'Crew neck', V: 'V-neck', Roll: 'Roll neck' } } },
     fabrics: ['Fine knit', 'Chunky knit', 'Cable', 'Chunky rib', 'Sweatshirt'],
     start: { ...JUMPER_FITS.Regular, neck: 'Crew', ...surface('Fine knit'), heather: 0, colour: '#26324a' },
   },
@@ -84,7 +90,35 @@ export const GARMENTS = {
     },
     fits: TROUSER_FITS,
     usualFit: 'Straight',
+    choices: { style: { group: 'Details', options: { Jeans: 'Jeans', Tailored: 'Tailored' } } },
     fabrics: ['Denim', 'Chino', 'Corduroy', 'Wool', 'Linen'],
-    start: { ...TROUSER_FITS.Straight, ...surface('Denim'), heather: 0.3, colour: '#2b3d5c' },
+    start: { ...TROUSER_FITS.Straight, style: 'Jeans', ...surface('Denim'), heather: 0.3, colour: '#2b3d5c' },
+  },
+  jacket: {
+    label: 'Jacket',
+    outer: true,
+    measures: {
+      chest: { group: 'Body', label: 'Chest, pit to pit', min: 46, max: 86 },
+      waist: { group: 'Body', label: 'Waist width', min: 42, max: 86 },
+      hem: { group: 'Body', label: 'Hem width', min: 40, max: 88 },
+      length: { group: 'Body', label: 'Length', min: 48, max: 112 },
+      rib: { group: 'Body', label: 'Hem ribbing', min: 0, max: 10 },
+      shoulder: { group: 'Shoulders and sleeves', label: 'Shoulder, seam to seam', min: 36, max: 72 },
+      sleeve: { group: 'Shoulders and sleeves', label: 'Sleeve length', min: 44, max: 74 },
+      bicep: { group: 'Shoulders and sleeves', label: 'Upper sleeve width', min: 15, max: 32 },
+      cuff: { group: 'Shoulders and sleeves', label: 'Cuff width', min: 8, max: 20 },
+      cuffRib: { group: 'Shoulders and sleeves', label: 'Cuff ribbing', min: 0, max: 10 },
+      collar: { group: 'Collar', label: 'Collar width', min: 3, max: 9 },
+      lapel: { group: 'Collar', label: 'Lapel width', min: 4, max: 13, only: { neck: 'Lapel' } },
+      open: { group: 'Front', label: 'Opening at the hem', min: 4, max: 44 },
+    },
+    fits: JACKET_FITS,
+    choices: {
+      neck: { group: 'Collar', options: { Shirt: 'Shirt collar', Lapel: 'Lapels', Stand: 'Ribbed' } },
+      closure: { group: 'Front', label: 'Fastening', options: { Buttons: 'Buttons', Zip: 'Zip' } },
+      pockets: { group: 'Front', label: 'Pockets', options: { Patch: 'Patch', Welt: 'Welt', None: 'None' } },
+    },
+    fabrics: ['Denim', 'Wool', 'Canvas', 'Corduroy', 'Leather', 'Nylon'],
+    start: { ...JACKET_FITS.Regular, neck: 'Shirt', collar: 5, lapel: 8, rib: 0, cuffRib: 0, closure: 'Buttons', pockets: 'Patch', neckWidth: 18, neckDrop: 9, stand: 0.55, ...surface('Canvas'), heather: 0, colour: '#8a7350' },
   },
 };
