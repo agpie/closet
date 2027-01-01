@@ -7,6 +7,9 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 const SAMPLES = 72;
 const DOME = 5;
+// Shadows cover the mannequin and the rail beside it.
+const LIT = 215;
+const LIT_X = 60;
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 const halton = (i, b) => {
   let f = 1;
@@ -63,28 +66,28 @@ export function createStudio(canvas) {
     const l = new THREE.DirectionalLight(color, intensity);
     l.castShadow = true;
     l.shadow.mapSize.set(size, size);
-    Object.assign(l.shadow.camera, { left: -130, right: 130, top: 130, bottom: -130, near: 10, far: 900 });
+    Object.assign(l.shadow.camera, { left: -LIT, right: LIT, top: LIT, bottom: -LIT, near: 10, far: 1000 });
     l.shadow.normalBias = 0.25;
     l.shadow.bias = -0.0002;
     l.shadow.radius = 5;
-    l.target.position.set(0, 90, 0);
+    l.target.position.set(LIT_X, 90, 0);
     scene.add(l, l.target);
     return l;
   };
-  const key = makeLight(2.5, '#fff4e6', 2048);
-  const dome = Array.from({ length: DOME }, () => makeLight(1.35 / DOME, '#eaf1ff', 1024));
+  const key = makeLight(2.5, '#fff4e6', 4096);
+  const dome = Array.from({ length: DOME }, () => makeLight(1.35 / DOME, '#eaf1ff', 1536));
 
   const placeLights = (n) => {
     // Key: a large softbox, front left and above.
     const r = n === 0 ? 0 : Math.sqrt(halton(n, 2)) * 95;
     const a = n * GOLDEN;
-    key.position.set(-230 + r * Math.cos(a), 330 + r * Math.sin(a) * 0.8, 290 + r * Math.cos(a) * 0.8);
+    key.position.set(LIT_X - 230 + r * Math.cos(a), 330 + r * Math.sin(a) * 0.8, 290 + r * Math.cos(a) * 0.8);
     dome.forEach((l, i) => {
       const j = n * DOME + i;
       const up = n === 0 ? 0.35 + 0.13 * i : Math.sqrt(1 - halton(j + 1, 3) * 0.94);
       const t = n === 0 ? i * 2.4 : j * GOLDEN;
       const s = Math.sqrt(1 - up * up);
-      l.position.set(Math.cos(t) * s * 400, 90 + up * 400, Math.sin(t) * s * 400);
+      l.position.set(LIT_X + Math.cos(t) * s * 400, 90 + up * 400, Math.sin(t) * s * 400);
     });
     renderer.shadowMap.needsUpdate = true;
   };
@@ -157,7 +160,7 @@ export function createStudio(canvas) {
   let w = 0;
   let h = 0;
   let glide = null;
-  let onFrame = null;
+  const frames = new Set();
   const invalidate = () => { n = 0; };
   controls.addEventListener('change', invalidate);
 
@@ -176,25 +179,23 @@ export function createStudio(canvas) {
   watch.observe(canvas.parentElement);
   resize();
 
-  // Distance at which the whole figure fits, whatever the window shape.
-  const fit = (height) => {
+  // Aim at a spot so that `w` by `h` centimetres round it fill the part of the
+  // view that panels leave free: [left, right, top, bottom] as fractions. The
+  // picture slides sideways rather than the camera, so dragging still turns
+  // round the thing you are looking at.
+  const shift = { x: 0, y: 0 };
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const aim = ({ at, w: wide, h: tall, azimuth, free = [0, 1, 0, 1] }, instant) => {
     const half = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-    return Math.max((height * 0.585) / half, (height * 0.3) / (half * camera.aspect));
-  };
-  const look = (azimuth, height, instant) => {
-    const target = new THREE.Vector3(0, height * 0.5, 0);
-    const d = fit(height);
+    const [x0, x1, y0, y1] = free;
+    const target = new THREE.Vector3(...at);
+    const d = Math.min(controls.maxDistance, Math.max(tall / 2 / (half * (y1 - y0)), wide / 2 / (half * camera.aspect * (x1 - x0))));
     const s = new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
-    if (instant) {
-      controls.target.copy(target);
-      camera.position.setFromSphericalCoords(d, Math.PI * 0.485, azimuth).add(target);
-      controls.update();
-      return;
-    }
-    const turn = Math.atan2(Math.sin(azimuth - s.theta), Math.cos(azimuth - s.theta));
-    const quick = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    glide = { t: quick ? 1 : 0, from: { r: s.radius, phi: s.phi, theta: s.theta, target: controls.target.clone() }, to: { r: d, phi: Math.PI * 0.485, theta: s.theta + turn, target } };
+    const turn = azimuth === undefined ? 0 : Math.atan2(Math.sin(azimuth - s.theta), Math.cos(azimuth - s.theta));
+    const from = { r: s.radius, phi: s.phi, theta: s.theta, target: controls.target.clone(), x: shift.x, y: shift.y };
+    glide = { t: instant || calm.matches ? 1 : 0, from, to: { r: d, phi: Math.PI * 0.485, theta: s.theta + turn, target, x: (x0 + x1) / 2 - 0.5, y: (y0 + y1) / 2 - 0.5 } };
   };
+  const view = (fw = w, fh = h, x = 0, y = 0, ow = fw, oh = fh) => camera.setViewOffset(fw, fh, x - shift.x * fw, y - shift.y * fh, ow, oh);
   controls.addEventListener('start', () => { glide = null; });
 
   // The lens. Blur comes from looking at the focus point from many places
@@ -208,7 +209,7 @@ export function createStudio(canvas) {
   const expose = (fw, fh, x, y, ow, oh) => {
     placeLights(n);
     const [jx, jy] = n > 0 ? [halton(n, 2) - 0.5, halton(n, 3) - 0.5] : [0, 0];
-    camera.setViewOffset(fw, fh, x + jx, y + jy, ow, oh);
+    view(fw, fh, x + jx, y + jy, ow, oh);
     home.copy(camera.position);
     facing.copy(camera.quaternion);
     if (lens.blur && n > 0) {
@@ -238,41 +239,22 @@ export function createStudio(canvas) {
     n++;
   };
 
+  let footer = 92;
   // The largest centred frame of a given shape inside the view, in view units.
   const frameFor = (aspect) => {
     const [cw, ch] = [canvas.clientWidth, canvas.clientHeight];
     // Leave room for the controls along the bottom.
-    const [top, foot] = [16, 92];
+    const [top, foot] = [16, footer];
     const fw = Math.min(cw - 32, (ch - top - foot) * aspect);
     return { x: (cw - fw) / 2, y: top + (ch - top - foot - fw / aspect) / 2, w: fw, h: fw / aspect };
   };
-  // Pull back so whatever fills the view fits the frame instead. Returns a way back.
-  const fitFrame = (aspect) => {
-    glide = null;
-    const was = [camera.position.clone(), controls.target.clone()];
-    const f = frameFor(aspect);
-    const ch = canvas.clientHeight;
-    const k = Math.min(1.7, ch / f.h);
-    camera.position.sub(controls.target).multiplyScalar(k).add(controls.target);
-    const unit = (2 * camera.position.distanceTo(controls.target) * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / ch;
-    const down = (ch / 2 - (f.y + f.h / 2)) * unit;
-    camera.position.y -= down;
-    controls.target.y -= down;
-    controls.update();
-    invalidate();
-    return () => {
-      camera.position.copy(was[0]);
-      controls.target.copy(was[1]);
-      controls.update();
-      invalidate();
-    };
-  };
   // Render a finished picture to a PNG, larger and cleaner than the live view.
-  const shoot = async ({ aspect, longest = 2700, samples = 160, cutout = false, progress }) => {
+  const shoot = async ({ aspect, longest = 2700, samples = 160, cutout = false, hide = [], progress }) => {
     const f = frameFor(aspect);
     const k = Math.min(longest, renderer.capabilities.maxTextureSize) / Math.max(f.w, f.h);
     const [ow, oh] = [Math.round(f.w * k), Math.round(f.h * k)];
     const backdrop = scene.background;
+    hide = hide.filter((o) => o.visible);
     shooting = true;
     try {
       renderer.setPixelRatio(1);
@@ -282,6 +264,7 @@ export function createStudio(canvas) {
         scene.background = null;
         floor.visible = false;
       }
+      hide.forEach((o) => { o.visible = false; });
       outMat.uniforms.cut.value = cutout ? 1 : 0;
       n = 0;
       let breath = performance.now();
@@ -299,6 +282,7 @@ export function createStudio(canvas) {
     } finally {
       scene.background = backdrop;
       floor.visible = true;
+      hide.forEach((o) => { o.visible = true; });
       outMat.uniforms.cut.value = 0;
       shooting = false;
       resize();
@@ -370,30 +354,35 @@ export function createStudio(canvas) {
   };
   const snap = (parts, options) => (snapping = snapping.catch(() => {}).then(() => snapNow(parts, options)));
 
-  // What is under a point of the view (0..1 across and down)?
-  const ray = new THREE.Raycaster();
-  const pick = (fx, fy) => {
-    camera.clearViewOffset();
-    ray.setFromCamera(new THREE.Vector2(fx * 2 - 1, 1 - fy * 2), camera);
-    return ray.intersectObjects(scene.children, true).find((q) => q.object !== floor && q.object.visible && q.object.parent.visible)?.point ?? null;
+  // A ray through a point of the view (0..1 across and down).
+  const caster = new THREE.Raycaster();
+  const rayAt = (fx, fy) => {
+    camera.updateMatrixWorld();
+    view();
+    caster.setFromCamera(new THREE.Vector2(fx * 2 - 1, 1 - fy * 2), camera);
+    return caster;
   };
+  const shownAll = (o) => !o || (o.visible && shownAll(o.parent));
+  const pick = (fx, fy) => rayAt(fx, fy).intersectObjects(scene.children, true).find((q) => q.object !== floor && shownAll(q.object)) ?? null;
 
   let last = performance.now();
   const frame = (now = performance.now()) => {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     if (glide) {
-      glide.t = Math.min(1, glide.t + dt / 0.7);
-      const e = 1 - Math.pow(1 - glide.t, 3);
+      glide.t = Math.min(1, glide.t + dt / 0.9);
+      const e = glide.t < 0.5 ? 4 * glide.t ** 3 : 1 - (2 - 2 * glide.t) ** 3 / 2;
       const { from: a, to: b } = glide;
       const mix = (p, q) => p + (q - p) * e;
       controls.target.lerpVectors(a.target, b.target, e);
+      shift.x = mix(a.x, b.x);
+      shift.y = mix(a.y, b.y);
       camera.position.setFromSphericalCoords(mix(a.r, b.r), mix(a.phi, b.phi), mix(a.theta, b.theta)).add(controls.target);
       invalidate();
       if (glide.t === 1) glide = null;
     }
     controls.update();
-    onFrame?.(camera);
+    frames.forEach((f) => f(camera, dt));
     if (n >= (lens.blur ? SAMPLES * 2 : SAMPLES) || !w || shooting) return;
     expose(w, h, 0, 0, w, h);
     outMat.uniforms.a.value = sumA.texture;
@@ -406,19 +395,20 @@ export function createStudio(canvas) {
     camera,
     controls,
     invalidate,
-    look,
+    aim,
+    rayAt,
     step: frame,
     shoot,
     snap,
     pick,
     frameFor,
-    fitFrame,
+    set footer(px) { footer = px; },
     setLens(next) {
       Object.assign(lens, next);
       invalidate();
     },
     get samples() { return n; },
-    set onFrame(f) { onFrame = f; },
+    onFrame(f) { frames.add(f); },
     setBackdrop(c) {
       scene.background.set(c);
       floorMat.color.set(c);

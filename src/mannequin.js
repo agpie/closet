@@ -115,14 +115,14 @@ export function createMannequin(studio) {
       ribbon(pts, false, () => side);
     }
   };
-  studio.onFrame = (camera) => {
+  studio.onFrame((camera) => {
     const a = Math.atan2(camera.position.x, camera.position.z);
     if (current && guides?.[current]?.line && Math.abs(a - facing) > 0.02) {
       facing = a;
       drawTape(camera);
       studio.invalidate();
     }
-  };
+  });
 
   return {
     material,

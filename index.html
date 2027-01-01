@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Closet</title>
-<meta name="claude:search" content="A 3D wardrobe in a photo studio. Shape a mannequin to body measurements, then make a T-shirt, a knitted jumper, trousers and an open jacket from flat-lay measurements, with adjustable fit, neckline, fabric, colour and density, add logos and prints, see it all draped and layered, and save a studio picture. Save clothes and outfits to a digital closet, similar to a character creator.">
+<meta name="claude:search" content="A 3D wardrobe in a photo studio: a mannequin stands beside a clothes rail hung with your own clothes. Open the rail to browse, filter and edit your closet, log price and wears, or make new clothes step by step from flat-lay measurements, fabric, colour and logos. Click the mannequin to build and save outfits, set its body measurements, and take studio pictures.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="src/style.css">
@@ -16,23 +16,10 @@
 </head>
 <body>
 <main>
-  <section class="stage" aria-label="Mannequin">
-    <canvas id="view" aria-label="3D mannequin. Drag to turn, scroll to zoom."></canvas>
-    <div class="history" role="group" aria-label="History and photo">
-      <button type="button" id="photo">Photo</button>
-      <button type="button" id="undo" disabled>Undo</button>
-      <button type="button" id="redo" disabled>Redo</button>
-    </div>
-    <p id="status" role="status">Getting dressed</p>
-    <div class="views" role="group" aria-label="Camera view">
-      <button type="button" data-view="front">Front</button>
-      <button type="button" data-view="side">Side</button>
-      <button type="button" data-view="back">Back</button>
-    </div>
-    <div class="swatches">
-      <fieldset id="tones"><legend>Mannequin</legend></fieldset>
-      <fieldset id="drops"><legend>Backdrop</legend></fieldset>
-    </div>
+  <section class="stage" id="stage" aria-label="Studio">
+    <canvas id="view" aria-label="A mannequin beside a clothes rail. Drag to turn, scroll to zoom."></canvas>
+    <button type="button" class="tag" id="to-outfit">Outfit</button>
+    <button type="button" class="tag" id="to-closet">Closet</button>
     <figure id="ref" hidden>
       <div class="refwrap"><canvas id="refphoto" aria-label="Your reference photo"></canvas><i id="refbox" hidden></i></div>
       <figcaption>
@@ -49,57 +36,113 @@
         <button type="button" role="radio" data-shape="1.5">Landscape</button>
       </div>
       <label class="blur" for="blur">Background blur <input id="blur" type="range" min="0" max="1" step="0.01" value="0"></label>
+      <label class="tick"><input type="checkbox" id="withrail"> Clothes rail</label>
       <label class="tick"><input type="checkbox" id="cutout"> No background</label>
       <button type="button" id="shoot" class="go">Save picture</button>
       <button type="button" id="photodone">Done</button>
     </div>
-    <dialog id="ask"><p></p><div class="row"></div></dialog>
-    <dialog id="result"><img alt="Your finished picture"><p>Right-click the picture to save it, or press and hold on a phone.</p><form method="dialog"><button>Close</button></form></dialog>
   </section>
-  <aside aria-label="Editor">
+  <div id="corner" role="group" aria-label="Settings">
+    <button type="button" id="to-body" aria-label="Body" title="Body">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.6" r="2.6"/><path d="M12 9c-3.4 0-5 1-5.4 3.2L5.8 16M12 9c3.4 0 5 1 5.4 3.2l.8 3.8M9 10.5V21.5M15 10.5v11M12 15.5v6"/></svg>
+    </button>
+    <button type="button" id="to-scene" aria-label="Scene and photos" title="Scene and photos">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5h4l1.6-2.5h5.8l1.6 2.5h4v12h-17z"/><circle cx="12" cy="13" r="3.6"/></svg>
+    </button>
+  </div>
+  <aside id="panel" aria-labelledby="title" inert>
     <header>
-      <div class="tabs" role="tablist" aria-label="Edit">
-        <button type="button" role="tab" id="tab-closet" aria-controls="panel-closet">Closet</button>
-        <button type="button" role="tab" id="tab-body" aria-controls="panel-body">Body</button>
+      <h1 id="title" tabindex="-1"></h1>
+      <div class="history" id="history" role="group" aria-label="History">
+        <button type="button" id="undo" disabled>Undo</button>
+        <button type="button" id="redo" disabled>Redo</button>
       </div>
+      <button type="button" id="add" class="go">Add clothes</button>
+      <button type="button" id="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
     </header>
-    <section id="panel-closet" role="tabpanel" aria-labelledby="tab-closet">
+
+    <section id="panel-closet" class="body" hidden>
       <div id="sheet" hidden></div>
       <div id="home">
-      <div class="shelfhead"><h2>Outfits</h2><button type="button" id="saveoutfit">Save this outfit</button></div>
-      <p class="note" id="nooutfits" hidden>Nothing saved yet. Dress the mannequin, then save the whole look.</p>
-      <ul class="rail" id="rail"></ul>
-      <div class="shelfhead"><h2>Clothes</h2><span id="itemcount"></span></div>
-      <div id="empty" hidden>
-        <p>Your closet is empty. Design a piece in one of the tabs above and save it, or start with what the mannequin is wearing.</p>
-        <button type="button" id="saveworn" class="go">Save these clothes</button>
-      </div>
-      <div id="filters" hidden>
-        <div id="kinds" role="group" aria-label="Type"></div>
-        <div id="tints" class="dots" role="group" aria-label="Colour"></div>
-      </div>
-      <p class="note" id="noneleft" hidden>Nothing matches. Try another type or colour.</p>
-      <ul class="shelf" id="shelf"></ul>
-      <div class="backup">
-        <p class="note">Your closet lives in this browser. Back it up to keep it safe or move it to another computer.</p>
-        <div class="row"><button type="button" id="backup">Back up</button><label class="file"><input type="file" id="restore" accept=".json,application/json">Restore</label></div>
-      </div>
+        <div class="bar">
+          <div class="big" role="group" aria-label="Show">
+            <button type="button" id="show-clothes" aria-pressed="true">Clothes</button>
+            <button type="button" id="show-outfits" aria-pressed="false">Outfits</button>
+          </div>
+          <div id="filters">
+            <div id="kinds" role="group" aria-label="Type"></div>
+            <div id="tints" class="dots" role="group" aria-label="Colour"></div>
+          </div>
+        </div>
+        <div id="clothes">
+          <p class="blank" id="empty" hidden>Your closet is empty. Choose “Add clothes” to make your first piece.</p>
+          <p class="blank" id="noneleft" hidden>Nothing matches. Try another type or colour.</p>
+          <ul class="shelf" id="shelf"></ul>
+        </div>
+        <div id="outfits" hidden>
+          <p class="blank" id="nooutfits" hidden>No outfits yet. Click the mannequin to put one together, then save it.</p>
+          <ul class="shelf looks" id="looks"></ul>
+        </div>
+        <div class="backup">
+          <p class="note">Your closet lives in this browser. Back it up to keep it safe or move it to another computer.</p>
+          <div class="row"><button type="button" id="backup">Back up</button><label class="file"><input type="file" id="restore" accept=".json,application/json">Restore</label></div>
+        </div>
       </div>
     </section>
-    <section id="panel-body" role="tabpanel" aria-labelledby="tab-body">
-    <div class="presets" role="group" aria-label="Starting body">
-      <button type="button" data-preset="Masculine">Masculine</button>
-      <button type="button" data-preset="Feminine">Feminine</button>
-    </div>
-    <div class="type">
-      <label for="m-type">Body type</label>
-      <input id="m-type" type="range" min="0" max="1" step="0.01">
-      <div class="ends" aria-hidden="true"><span>Masculine</span><span>Feminine</span></div>
-    </div>
-    <form id="measures" autocomplete="off"></form>
-    <p class="note" id="note"></p>
+
+    <section id="panel-outfit" class="body" hidden>
+      <ol id="worn"></ol>
+      <p class="blank" id="bare" hidden>The mannequin isn’t wearing anything. Pick something from your closet below.</p>
+      <div class="keep" id="keepoutfit">
+        <input type="text" id="outfitname" maxlength="60" aria-label="Outfit name">
+        <button type="button" id="saveoutfit" class="go">Save outfit</button>
+        <button type="button" id="woreoutfit">Wore it today</button>
+      </div>
+      <h2>Add from your closet</h2>
+      <div id="racks" class="tabsrow" role="group" aria-label="Type"></div>
+      <ul class="shelf small" id="rack"></ul>
+    </section>
+
+    <section id="panel-editor" class="body" hidden>
+      <div id="piecetabs"></div>
+      <nav id="steps" aria-label="Steps"></nav>
+      <div id="step-type" class="types" role="group" aria-label="Type of clothing"></div>
+      <div id="forms"></div>
+      <div id="step-about" hidden></div>
+    </section>
+    <footer id="foot"></footer>
+
+    <section id="panel-body" class="body" hidden>
+      <div class="presets" role="group" aria-label="Starting body">
+        <button type="button" data-preset="Masculine">Masculine</button>
+        <button type="button" data-preset="Feminine">Feminine</button>
+      </div>
+      <fieldset id="tones"><legend>Mannequin colour</legend></fieldset>
+      <div class="type">
+        <label for="m-type">Body type</label>
+        <input id="m-type" type="range" min="0" max="1" step="0.01">
+        <div class="ends" aria-hidden="true"><span>Masculine</span><span>Feminine</span></div>
+      </div>
+      <form id="measures" autocomplete="off"></form>
+      <p class="note" id="note"></p>
+    </section>
+
+    <section id="panel-scene" class="body" hidden>
+      <fieldset id="drops"><legend>Backdrop</legend></fieldset>
+      <h2>Turn the mannequin</h2>
+      <div class="chips">
+        <button type="button" data-view="front">Front</button>
+        <button type="button" data-view="side">Side</button>
+        <button type="button" data-view="back">Back</button>
+      </div>
+      <h2>Photo</h2>
+      <p class="note">Frame the outfit, blur the background and save a large picture.</p>
+      <button type="button" id="photo" class="go">Take a photo</button>
     </section>
   </aside>
+  <p id="status" role="status">Getting dressed</p>
+  <dialog id="ask"><p></p><div class="row"></div></dialog>
+  <dialog id="result"><img alt="Your finished picture"><p>Right-click the picture to save it, or press and hold on a phone.</p><form method="dialog"><button>Close</button></form></dialog>
 </main>
 <script type="module" src="src/main.js"></script>
 </body>
