@@ -138,6 +138,12 @@ export function createMannequin(studio) {
       right.position.set(-p[0], p[1], p[2]);
       right.rotation.set(-swing, 0, -tilt);
       right.scale.setScalar(scale);
+      // In a pose the hands go where the forearms went.
+      if (data.hands) [left, right].forEach((h, i) => {
+        const [a, b, c, d, e, f, g, j, k, x, y, z] = data.hands[i];
+        h.updateMatrix();
+        h.applyMatrix4(new THREE.Matrix4().set(a, b, c, x, d, e, f, y, g, j, k, z, 0, 0, 0, 1));
+      });
       guides = data.guides;
       drawTape(studio.camera);
       studio.invalidate();

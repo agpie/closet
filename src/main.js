@@ -1,6 +1,7 @@
 import { DEFAULTS, MEASURES, PRESETS } from './body/body.js';
+import { POSES, strike } from './body/pose.js';
 import { createCloset } from './closet.js';
-import { cm, createControls } from './controls.js';
+import { button, cm, createControls } from './controls.js';
 import { createEditor } from './editor.js';
 import { inRange, readGarment, usualFit } from './garment/item.js';
 import { kindOf, layerOrder, SLOTS } from './garment/order.js';
@@ -34,6 +35,7 @@ const state = {
   body: { ...DEFAULTS },
   tone: TONES[saved.tone] ? saved.tone : 'Plaster',
   drop: DROPS[saved.drop] ? saved.drop : 'Slate',
+  pose: Object.hasOwn(POSES, saved.pose ?? '') ? saved.pose : 'Relaxed',
 };
 for (const k of Object.keys(DEFAULTS)) state.body[k] = inRange(saved.body?.[k], k === 'type' ? { min: 0, max: 1 } : MEASURES[k], state.body[k]);
 const fits = {};
@@ -83,10 +85,26 @@ const dress = (g) => {
 const rail = createRail(studio);
 
 let shown = false;
+// The latest shape, and how it stands. Measuring is done standing straight.
+let shape = null;
+let standing = '';
+const posedAlready = new WeakMap();
+const poseNow = () => (['body', 'editor'].includes(document.body.dataset.view) ? 'Straight' : state.pose);
+const inPose = (r, name) => {
+  const known = posedAlready.get(r) ?? {};
+  posedAlready.set(r, known);
+  return (known[name] ??= strike(r, name));
+};
+const display = () => {
+  standing = poseNow();
+  const r = inPose(shape, standing);
+  mannequin.set(r);
+  for (const g of SLOTS) if (r.garments[g] || views[g]) viewOf(g).set(r.garments[g]);
+};
 const shaper = createShaper(
   (r, settled) => {
-    mannequin.set(r);
-    for (const g of SLOTS) if (r.garments[g] || views[g]) viewOf(g).set(r.garments[g]);
+    shape = r;
+    display();
     shown = true;
     if (settled) notes(r);
     closet.settled(settled);
@@ -200,6 +218,7 @@ const closet = createCloset({
     return standIn;
   },
   make: createMaker(),
+  posed: (r) => strike(r, state.pose),
   edit,
   visit: (view) => rooms.visit(view),
   // Put on a set of garments: { tee: { item, fit }, jumper2: null, ... }
@@ -269,6 +288,7 @@ const rooms = createRooms({
   title: (view) => (view === 'editor' && editor.id ? closet.nameOf(closet.item(editor.id)) : null),
   onEnter(view) {
     mannequin.measure(null);
+    if (shape && poseNow() !== standing) display();
     if (view !== 'closet') closet.closePage();
     showRef();
   },
@@ -332,6 +352,17 @@ document.querySelectorAll('[data-preset]').forEach((b) =>
   })
 );
 document.querySelectorAll('[data-view]').forEach((b) => b.tagName === 'BUTTON' && b.addEventListener('click', () => rooms.turn(VIEWS[b.dataset.view])));
+
+for (const name of Object.keys(POSES)) {
+  const b = button(name, () => {
+    state.pose = name;
+    if (shape) display();
+    paint();
+    save();
+  });
+  painters.add(() => b.setAttribute('aria-pressed', state.pose === name));
+  $('poses').append(b);
+}
 
 const swatches = (id, set, name, apply) => {
   for (const [label, c] of Object.entries(set)) {

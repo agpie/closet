@@ -265,7 +265,7 @@ function describe(p, s) {
   const headParts = head(H, headH, g, u, add);
   const floor = cut((x, y) => y, 0.6);
 
-  return { parts: [...trunk, ...headParts, ...limbs, floor], trunk, neck, underTorso, underArm, underLeg, headParts, limbs, mark, arm, frame, stance, spread, u, g, headH, handScale: aw * Math.pow(u, 0.4), bend, widthA, legParts: [add(legTube, 3)] };
+  return { parts: [...trunk, ...headParts, ...limbs, floor], trunk, neck, underTorso, underArm, underLeg, headParts, limbs, mark, arm, frame, stance, spread, u, g, headH, handScale: aw * Math.pow(u, 0.4), bend, widthA, legLength: L, neckBase, chinY, legParts: [add(legTube, 3)] };
 }
 
 // An abstract shop-mannequin head: a single egg, tipped forward at the chin.
