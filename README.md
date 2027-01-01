@@ -23,6 +23,7 @@ checks that a tape measure round the generated body reads the size you asked for
 | `src/body/field.js` | Shape primitives, blended together as a distance field |
 | `src/body/body.js` | Anatomy and measurements. Adjusts the shape until each girth matches |
 | `src/body/mesher.js` | Turns the field into a mesh |
+| `src/body/pose.js` | Poses: bends the body and its clothes round the joints |
 | `src/body/generate.js` | Measurements in, meshes out |
 | `src/worker.js` | Runs that off the main thread |
 | `src/studio.js` | Camera, lights and progressive rendering |

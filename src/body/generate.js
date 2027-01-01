@@ -90,6 +90,21 @@ function feel(b, quality) {
   return b;
 }
 
+// The joints, and how wide everything is, for posing.
+function rigOf(b) {
+  const { u, mark, arm, stance, spread, legLength: L } = b;
+  const H = b.params.height;
+  const count = (n, f) => Array.from({ length: Math.ceil(n) }, (_, i) => f(i));
+  return {
+    u, height: H, joint: arm.origin, angle: arm.angle, length: arm.length, elbow: arm.length * 0.54,
+    hip: mark.hip, waist: mark.waist, chest: mark.chest, neck: b.neckBase, chin: b.chinY, armpit: b.frame.toWorld(-arm.radius, -11 * u, 0)[1],
+    crotch: b.inseam, knee: L * 0.56, ankle: 7.5 * u, stance, legX: stance + spread * 0.8,
+    // Every centimetre: the trunk's half width by height, the arm's radius by distance down it.
+    widths: count(H + 2, (y) => b.widthA(Math.max(y, mark.hip * 0.9))),
+    radii: count(arm.length + 20, (t) => (t < arm.length * 0.18 ? arm.radius : arm.radiusAt(-Math.min(t, arm.length)))),
+  };
+}
+
 function bodyOnly(params, quality) {
   const fine = quality === 'fine';
   const b = buildBody(params);
@@ -118,6 +133,7 @@ function bodyOnly(params, quality) {
       shoulder: { line: [[-shoulder / 2, b.mark.shoulder + 1, -11 * b.u], [shoulder / 2, b.mark.shoulder + 1, -11 * b.u]] },
       arm: { line: [[top[0] + 5, top[1], 0], [elbow[0] + 6, elbow[1], 0], [wrist[0] + 4, wrist[1], 3]] },
     },
+    rig: rigOf(b),
     limits: { inseam: [H * 0.4, H * 0.51], arm: [H * 0.29, H * 0.4] },
   };
   feel(b, quality);

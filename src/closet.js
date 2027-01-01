@@ -21,7 +21,7 @@ const plural = (label) => (/s$/.test(label) ? label : `${label}s`);
 // Every thumbnail is taken on the same mannequin, so the shelf looks consistent.
 const FORM = { type: 0, height: 178, shoulder: 45, slope: 3.5, neck: 38, chest: 98, chestDrop: 20, chestDepth: 1.5, waist: 82, hip: 97, arm: 61, inseam: 81, thigh: 56 };
 
-export function createCloset({ state, fits, studio, painters, say, figure, ghost, make, wear, touch, setBody, edit, visit, onItems, spin, turned, ghostBody }) {
+export function createCloset({ state, fits, studio, painters, say, figure, ghost, make, wear, touch, setBody, edit, visit, onItems, spin, turned, ghostBody, posed }) {
   const items = new Map();
   const outfits = new Map();
   let ready = false;
@@ -348,7 +348,7 @@ export function createCloset({ state, fits, studio, painters, say, figure, ghost
     const clothes = {};
     for (const [g, v] of Object.entries(o.items)) if (items.has(v.id)) clothes[g] = { ...readGarment(kindOf(g), items.get(v.id).spec), ...v };
     return (queue = queue.catch(() => {}).then(async () => {
-      const shape = await make(state.body, clothes);
+      const shape = posed(await make(state.body, clothes));
       const body = ghostBody();
       body.set(shape);
       const views = Object.keys(clothes).map((g) => [g, (ghosts[`look ${g}`] ??= ghost(kindOf(g)))]);

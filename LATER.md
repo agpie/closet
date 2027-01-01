@@ -25,7 +25,7 @@ Things we have agreed are good enough for now, to come back to.
 - [ ] Trousers: joggers with a ribbed or elastic waist.
 
 ## Mannequin
-- [ ] Natural poses: arms closer to the body, weight on one leg, a hand in a pocket. Drape the clothes with the arms out, then move the arms and cloth together and let the cloth settle again.
+- [ ] More poses: hands on hips or in pockets, which need the elbow to bend much further.
 - [ ] Very mismatched measurements, such as wide hips with slim thighs, look odd.
 
 ## Graphics and photos
