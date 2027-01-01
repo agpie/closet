@@ -16,7 +16,7 @@ const closet = () => {
     ...['navy', 'grey', 'rust', 'white'].map((c) => piece('knitwear', c)),
     ...['navy', 'blue', 'black'].map((c) => piece('jeans', c)),
     piece('trousers', 'tan'), piece('shorts', 'navy'), piece('jacket', 'olive'), piece('coat', 'tan'), piece('bomber', 'orange'),
-    piece('blazer', 'navy'), piece('suitjacket', 'grey'), piece('suittrousers', 'grey'), piece('gymtop', 'black'), piece('pyjamatop', 'blue'),
+    piece('blazer', 'navy'), piece('suitjacket', 'grey'), piece('suittrousers', 'grey'), piece('gymtop', 'black'), piece('pyjamatop', 'blue'), piece('shirt', 'blue'), piece('dressshirt', 'white'), piece('hoodie', 'grey'), piece('ziphoodie', 'black'), piece('sweatpants', 'grey'), piece('gymshorts', 'black'),
   ];
 };
 
@@ -38,11 +38,11 @@ test('every shuffle is a whole outfit that suits its mood', () => {
       const { picks } = shuffle({ clothes, mood, rand: dice(s * 97) });
       const kinds = picks.map((r) => r.kind);
       assert.equal(kinds.filter((k) => k === 'trousers').length, 1, mood);
-      assert.ok(kinds.includes('tee') || kinds.includes('jumper'), mood);
+      assert.ok(kinds.some((k) => ['tee', 'shirt', 'jumper'].includes(k)), mood);
       assert.equal(new Set(picks).size, picks.length);
       assert.equal(Object.keys(places(picks)).length, picks.length, 'everything has a place');
       const types = picks.map((r) => r.spec.type);
-      if (mood === 'Gym') assert.ok(types.every((t) => ['gymtop', 'sweatshirt', 'shorts'].includes(t)), types.join());
+      if (mood === 'Gym') assert.ok(types.every((t) => ['gymtop', 'hoodie', 'ziphoodie', 'sweatpants', 'gymshorts'].includes(t)), types.join());
       if (mood !== 'Smart') assert.ok(!types.includes('suitjacket'));
       assert.ok(!(types.includes('shorts') && types.includes('coat')), 'no coat with shorts');
     }

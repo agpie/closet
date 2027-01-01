@@ -16,10 +16,10 @@ function check(kind, spec, why) {
   }
   assert.equal(g.index.length % 3, 0);
   assert.ok(g.index.every((i) => i < count), `${why}: index out of range`);
-  assert.ok(g.index.length / 3 <= 4000, `${why}: ${g.index.length / 3} triangles`);
+  assert.ok(g.index.length / 3 <= 4600, `${why}: ${g.index.length / 3} triangles`);
   // Hangs below the bar, about as far as the garment is long.
   // Long sleeves on a short body reach lower than the hem does.
-  const long = kind === 'jumper' || kind === 'jacket';
+  const long = spec.bicep !== undefined;
   const expected = kind === 'trousers' ? -HANGER.trouserBar + (spec.rise + spec.inseam) / 2 : -HANGER.wood + Math.max(spec.length, long ? spec.sleeve + 10 : 0);
   assert.ok(Math.abs(g.drop - expected) < (kind === 'trousers' ? 8 : 12), `${why}: drop ${g.drop}, expected about ${expected}`);
   assert.ok(g.max[1] < 1, `${why}: above the bar`);

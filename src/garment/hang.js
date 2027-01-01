@@ -179,28 +179,33 @@ const power = (v, p) => Math.sign(v) * Math.abs(v) ** p;
 // How thick the hung garment is: two layers of cloth and the air between.
 export function bulk(kind, spec) {
   const t = spec.thickness ?? FABRICS[spec.fabric]?.thickness ?? 0.12;
-  const [base, k] = { tee: [2.1, 4], jumper: [3.2, 6], jacket: [3.8, 6], trousers: [1.6, 4] }[kind];
+  const [base, k] = { tee: [2.1, 4], jumper: [3.2, 6], shirt: [2.2, 4], jacket: [3.8, 6], trousers: [1.6, 4] }[kind];
   return clamp(base + t * k, 2.4, 6);
 }
 
 // ---- Tee, jumper, jacket ----
 function top(kind, spec, rand, out) {
   const m = mesh();
-  const jacket = kind === 'jacket';
+  const jacket = spec.open !== undefined; // anything with a front that opens
+  const shirt = kind === 'shirt';
+  const polo = spec.front === 'Polo';
+  const closed = jacket && (polo || spec.done === 'Closed');
   const jumper = kind === 'jumper';
+  const hooded = spec.neck === 'Hood';
+  const sleeveless = spec.arms === 'None';
   const L = spec.length;
   const S = spec.shoulder / 2;
   const C = spec.chest / 2;
   const H = spec.hem / 2;
   const waist = spec.waist !== undefined ? spec.waist / 2 : lerp(C, H, 0.5) + 0.3;
-  const nh = clamp((spec.neckWidth ?? 18) / 2, 5, S - 3);
-  const drop = clamp(spec.neckDrop ?? 9, 3, L * 0.45);
+  const nh = clamp((spec.neckWidth ?? (shirt ? 16 : 18)) / 2, 5, S - 3);
+  const drop = clamp(spec.neckDrop ?? (shirt ? 7.5 : 9), 3, L * 0.45);
   const T = bulk(kind, spec);
   const hz = Math.min(HANGER.half, S);
   const ynp = SHOULDER_TOP - HANGER.slope * nh; // where neck meets shoulder
   const hem = ynp - L;
   const rib = jacket || jumper ? (spec.rib > 0 ? Math.min(spec.rib, L * 0.2) : 0) : 0;
-  const armhole = jumper || jacket ? spec.bicep + (jacket ? 6 : 5) : spec.cuff + 5.5;
+  const armhole = sleeveless ? spec.armhole : jumper || jacket ? spec.bicep + (jacket ? 6 : 5) : spec.cuff + 5.5;
   const arm = clamp(armhole, 16, L * 0.5);
   const phase = Array.from({ length: 10 }, () => rand() * Math.PI * 2);
   const lean = (rand() - 0.5) * 2;
@@ -213,7 +218,7 @@ function top(kind, spec, rand, out) {
     through(
       [
         [-tipY, S - 0.8],
-        [-tipY + 5, S],
+        [-tipY + (sleeveless ? (tipY - armY) * 0.55 : 5), S],
         [-armY, C],
         [-waistY, waist],
         [-hem, H],
@@ -260,6 +265,10 @@ function top(kind, spec, rand, out) {
   const openHem = clamp(spec.open ?? 0, 0, 44) * 0.24 + 0.5;
   const breakY = ynp - L * 0.43;
   const opening = (y) => {
+    if (closed) {
+      const from = spec.neck === 'Lapel' ? breakY : ynp - drop - (spec.undone ?? 4);
+      return y <= from ? 0 : Math.min(nh * 0.92, ((y - from) / (ynp - from)) * nh * 0.92);
+    }
     const limit = Math.max(1.2, width(y) * 0.6);
     const points =
       spec.neck === 'Lapel'
@@ -304,7 +313,7 @@ function top(kind, spec, rand, out) {
         let x = outer ? fold(z, y) : surface(z, y, front);
         let s = 1;
         const d = depth(y);
-        if (c.inside && front) {
+        if (c.inside && front && opening(y) > 0.02) {
           x = surface(z, y, false) + Math.min(1, thickAt(z, y) * 0.3);
           s = 0.42;
         }
@@ -358,7 +367,7 @@ function top(kind, spec, rand, out) {
   const w0 = (long ? spec.bicep : spec.cuff * 1.12 + 1) / 2;
   const w1 = spec.cuff / 2;
   const ht = clamp(T * (jacket ? 0.42 : 0.36), 0.75, 2.4);
-  for (const side of [-1, 1]) {
+  for (const side of sleeveless ? [] : [-1, 1]) {
     const ph = rand() * 6.28;
     const fwd = 0.35 + rand() * 0.5;
     // The outer edge leaves the shoulder, rounds over it and falls, short
@@ -469,7 +478,19 @@ function top(kind, spec, rand, out) {
     m.loft([level(0, 0), level(0.35, -t * 0.5), level(0.72, -t * 0.4), level(0.95, 0), level(1, t, 0.35), level(0.9, t * 2.2), level(0.3, t * 2.2), level(0, t * 1.5)]);
   };
   const collar = clamp(spec.collar ?? 2, 0.8, 9);
-  if (!jacket) {
+  if (hooded) {
+    // A hood hangs behind in a rounded bag, its edge rolled round the neck.
+    standing(3.4, 1.9, 0.16, 0.7, 0.97);
+    const half = nh + 3.2;
+    m.slab((a, b) => {
+      const k = a * 2 - 1;
+      const foot = ynp - 19 * Math.sqrt(Math.max(0, 1 - Math.abs(k) ** 2.4)) - 1;
+      const z = k * half * (1 - 0.12 * b);
+      const y = lerp(ynp + 1.6 - 1.4 * k * k, foot, b);
+      const dome = Math.sqrt(Math.max(0, 1 - k * k)) * Math.sin(Math.PI * Math.min(1, 0.22 + b * 0.78));
+      return [surface(z, Math.min(y, ynp - 1), false) - 0.5 - 2.6 * dome, y, z];
+    }, 12, 9, 0.45, 0.97);
+  } else if (!jacket) {
     if (spec.neck === 'Roll') standing(clamp(collar * 1.15, 2.5, 6.5), 1.1 + Math.max(0, collar - 5) * 0.12, 0.13, 0.6, 0.96);
     else {
       const w = jumper ? clamp(collar, 1, 6) : collar;
@@ -484,9 +505,11 @@ function top(kind, spec, rand, out) {
     // Bands down both front edges.
     const wide = spec.closure === 'Zip' ? 1.6 : 2.8;
     const topEdge = neckline(Math.min(nh, opening(ynp - drop)), true);
-    const placketTop = spec.neck === 'Lapel' ? breakY : topEdge - 0.5;
+    const placketTop = closed ? (spec.neck === 'Lapel' ? breakY : ynp - drop - (spec.undone ?? 4)) - 0.3 : spec.neck === 'Lapel' ? breakY : topEdge - 0.5;
+    const placketEnd = polo ? Math.min(ynp - drop - 15, placketTop - 3) : hem + 0.2;
     const edgeZ = (y) => Math.min(width(y) - 1, opening(y));
-    for (const s of [-1, 1]) {
+    if (closed) m.slab((a, b) => onFront((a - 0.5) * wide * 1.15, lerp(placketEnd, placketTop, b), -0.02), 2, 14, 0.3, 0.95);
+    else for (const s of [-1, 1]) {
       m.slab((a, b) => {
         const y = lerp(hem + 0.2, placketTop, b);
         const z = s * (edgeZ(y) + a * wide);
@@ -503,11 +526,12 @@ function top(kind, spec, rand, out) {
         zip.push(line);
       }
     } else {
-      const from = hem + Math.max(rib * 0.5, 4);
-      const to = placketTop - 2.5;
-      for (let i = 0; i < 5; i++) {
-        const y = lerp(from, to, i / 4);
-        buttons.push({ at: onFront(edgeZ(y) + wide * 0.5, y, 0.35), facing: [1, 0, 0], size: 1.9, metal: /Denim|Canvas/.test(spec.fabric) });
+      const from = polo ? placketEnd + 2.5 : hem + Math.max(rib * 0.5, shirt ? 9 : 4);
+      const to = placketTop - (shirt ? 1.2 : 2.5);
+      const count = polo ? 2 : shirt ? 7 : 5;
+      for (let i = 0; i < count; i++) {
+        const y = lerp(from, to, i / (count - 1));
+        buttons.push({ at: onFront(closed ? 0 : edgeZ(y) + wide * 0.5, y, 0.35), facing: [1, 0, 0], size: shirt ? 1.1 : 1.9, pearl: shirt, metal: /Denim|Canvas/.test(spec.fabric) });
       }
     }
     // A collar or lapel, folded back over the front.
@@ -566,11 +590,9 @@ function top(kind, spec, rand, out) {
           0.98
         );
       }
-    } else {
-      standing(clamp(W * 0.75, 2.5, 6), 0.8, 0.04, 0.5, 0.84);
-    }
+    } else if (!hooded) standing(shirt ? 3.2 : clamp(W * 0.75, 2.5, 6), shirt ? 0.5 : 0.8, 0.04, 0.5, shirt ? 0.94 : 0.84);
     // Pockets.
-    if (spec.pockets !== 'None') {
+    if (spec.pockets === 'Patch' || spec.pockets === 'Welt') {
       const base = hem + Math.max(rib, 2.5) + 2;
       const welt = spec.pockets === 'Welt';
       const pw = clamp(H * 0.52, 7, 15);
@@ -587,6 +609,19 @@ function top(kind, spec, rand, out) {
       }
     }
   }
+  const flat = (at, na, nb, d, s) => m.slab((a, b) => { const [z, y] = at(a, b); return [surface(z, y) + 0.03, y, z]; }, na, nb, d, s);
+  for (const s of spec.pockets === 'Two' ? [-1, 1] : spec.pockets === 'Chest' ? [1] : []) {
+    const top_ = armY + 4;
+    const mid = s * C * 0.52;
+    flat((a, b) => [mid + (a - 0.5) * 11, lerp(top_ - 12 - 1.2 * (1 - Math.abs(a - 0.5) * 2), top_, b)], 4, 3, 0.26, 0.97);
+    if (spec.pockets === 'Two') flat((a, b) => [mid + (a - 0.5) * 11.6, lerp(top_ - 3.6 - 1.2 * (1 - Math.abs(a - 0.5) * 2), top_ + 0.6, b)], 4, 2, 0.5, 0.93);
+  }
+  if (spec.pockets === 'Pouch') {
+    const w = Math.min(15, C * 0.56);
+    const at = (from, to) => (a, b) => [lerp(from, to, a) * (1 - 0.34 * smooth(0.25, 1, b)) * w, lerp(hem + rib + 0.5, hem + rib + 19, b)];
+    if (!jacket) flat(at(-1, 1), 8, 6, 0.4, 0.96);
+    else for (const s of [-1, 1]) flat((a, b) => { const y = lerp(hem + rib + 0.5, hem + rib + 19, b); const z0 = (closed ? 0 : opening(y)) + 1.4; return [s * lerp(z0, z0 + w * 0.9 * (1 - 0.34 * smooth(0.25, 1, b)), a), y]; }, 5, 6, 0.4, 0.96);
+  }
   Object.assign(out, m.finish(), { buttons, zip, hanger: { half: clamp(S - 4.6, 12, HANGER.half), trouser: false } });
 }
 
@@ -597,6 +632,8 @@ function trousers(spec, rand, out) {
   const L = rise + spec.inseam;
   const T = bulk('trousers', spec);
   const jeans = spec.style !== 'Tailored';
+  const elastic = spec.band && spec.band !== 'Loops';
+  const ankle = Math.min(spec.cuffRib ?? 0, spec.inseam * 0.2);
   const turnup = Math.min(spec.turnup ?? 0, spec.inseam * 0.2);
   const barY = HANGER.trouserBar;
   const fold = L * (0.5 + (rand() - 0.5) * 0.05); // distance from the waist to the bar
@@ -613,6 +650,7 @@ function trousers(spec, rand, out) {
         [rise, spec.thigh / 2 + 1.4],
         [rise + spec.inseam * 0.12, spec.thigh / 2],
         [rise + spec.inseam * 0.48, spec.knee / 2],
+        ...(ankle ? [[L - ankle - 3, spec.hem * 0.74], [L - ankle, spec.hem / 2]] : []),
         [L, spec.hem / 2],
       ],
       s
@@ -710,11 +748,11 @@ function trousers(spec, rand, out) {
   };
   const front = Math.max(0, a - 1);
   // Belt loops.
-  for (const k of [-0.68, 0, 0.68]) m.slab((u, v) => onFront(v * 4.8, centre(0) + k * waist + (u - 0.5) * 1.3, 0.1), 1, 3, 0.35, 0.88);
+  for (const k of elastic ? [] : [-0.68, 0, 0.68]) m.slab((u, v) => onFront(v * 4.8, centre(0) + k * waist + (u - 0.5) * 1.3, 0.1), 1, 3, 0.35, 0.88);
   const buttons = [];
   const pocketTop = rise * 0.34;
   const pocketBottom = Math.min(front - 1, pocketTop + clamp(rise * 0.52, 9, 16));
-  if (pocketBottom > pocketTop + 4) {
+  if (pocketBottom > pocketTop + 4 && spec.style !== 'Plain') {
     const pw = clamp(half(rise * 0.6) * 0.55, 5, 9);
     const mid = centre(rise * 0.6) + half(rise * 0.6) * 0.12;
     if (jeans) {
@@ -725,7 +763,16 @@ function trousers(spec, rand, out) {
       }, 4, 5, 0.3, 0.93);
     } else m.slab((u, v) => onFront(pocketTop + v * 1.4, mid + (u - 0.5) * 2 * pw, 0.02), 6, 1, 0.22, 0.74);
   }
-  if (jeans) buttons.push({ at: onFront(2, centre(2) + half(2) * 0.72, 0.5), facing: [1, 0, 0], size: 1.7, metal: true });
+  if (spec.style === 'Cargo') {
+    const s0 = Math.min(rise + Math.min(13, spec.inseam * 0.25), front - 6);
+    const s1 = Math.min(front - 1, s0 + 19);
+    const mid = centre(s0) - half(s0) * 0.35;
+    if (s1 > s0 + 5) {
+      m.slab((u, v) => onFront(lerp(s0, s1, v), mid + (u - 0.5) * 13, 0.04), 4, 4, 0.6, 0.95);
+      m.slab((u, v) => onFront(lerp(s0 - 1, s0 + 4.5, v), mid + (u - 0.5) * 13.8, 0.6), 4, 2, 0.35, 0.9);
+    }
+  }
+  if (jeans && !elastic) buttons.push({ at: onFront(2, centre(2) + half(2) * 0.72, 0.5), facing: [1, 0, 0], size: 1.7, metal: true });
   Object.assign(out, m.finish(), { buttons, zip: [], hanger: { half: clamp(reach + 4, 16, HANGER.half), trouser: true } });
 }
 

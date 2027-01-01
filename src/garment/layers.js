@@ -1,22 +1,46 @@
 // How garments share space: pressing inner layers flat, hiding what is covered.
 import { clamp, lerp } from '../body/field.js';
+import { makeCollar, makeHood } from './hood.js';
 import { clip, edges, finish, normals } from './meshops.js';
 
 // Give a finished surface its thickness and pack it for drawing.
-export function pack(g) {
+// `around` says how far everything worn stands off the skin, for a hood.
+export function pack(g, around = null) {
   const W = g.attrs[2].data;
   // You can only see the inside of cloth near an opening.
-  const done = finish(g.p, g.t, g.attrs.slice(0, 4), g.thickness, (v) => (g.jacket && W[v * 4 + 3] < 0) || Math.min(W[v * 4], W[v * 4 + 1], W[v * 4 + 2]) < 12);
+  const done = finish(g.p, g.t, g.attrs.slice(0, 4), g.thickness, (v) => (g.jacket && g.shut === null && W[v * 4 + 3] < 0) || (g.sleeveless && g.attrs[3].data[v * 4 + 3] < 12) || Math.min(W[v * 4], W[v * 4 + 1], W[v * 4 + 2]) < 12);
   let out = shape(done);
   if (g.attrs[4]) out = joined(out, flap(g));
+  for (const q of g.patches ?? []) {
+    const sewn = patch(g, q);
+    if (sewn) out = joined(out, sewn);
+  }
+  if (g.collared && around) {
+    const c = makeCollar(g, { covered: around.covered, columns: around.columns * 2 - 5 });
+    if (c) out = joined(out, shape(finish(c.p, c.t, c.attrs, g.thickness)));
+  }
+  if (g.hood && around) {
+    const h = makeHood(g, around);
+    if (h) out = joined(out, shape(finish(h.p, h.t, h.attrs, g.thickness)));
+    for (const s of [1, -1]) out = joined(out, cord(g, (y) => s * (2.6 + (g.jacket && g.shut === null ? g.gapeAt(y) * 0.9 : 0)), 1.4, 21));
+  }
   out = { ...out, kind: g.kind, collar: g.collar, rib: g.rib, cuffRib: g.cuffRib, fit: g.fit, anchor: g.anchor, jacket: g.front, hemY: g.hemY, sleeveEnd: g.kind === 'top' ? g.under.sleeveEnd : 0 };
-  if (g.kind === 'bottom') return withFittings({ ...out, ring: g.ring, turnup: g.turnup, tailored: g.tailored }, g);
+  if (g.kind === 'bottom') {
+    out = { ...out, ring: g.ring, turnup: g.turnup, style: g.style, band: g.band };
+    if (g.band === 'Loops') return withFittings(out, g);
+    if (g.band === 'Cord') for (const s of [1, -1]) out = { ...out, ...joined(only(out), cord(g, (y, t) => s * (0.7 + 1.1 * t), 2.2, s > 0 ? 13 : 11.5)) };
+    return out;
+  }
+  if (g.sleeveless) out.sleeveless = true;
   if (g.jacket) out.buttons = jacketButtons(g);
   return out;
 }
 
 const shape = (d) => ({ positions: d.positions, normals: d.normals, index: d.index, flat: d.attrs[0], tube: d.attrs[1], edge: d.attrs[2], trim: d.attrs[3] });
+const SHAPE = ['positions', 'normals', 'index', 'flat', 'tube', 'edge', 'trim'];
+const only = (d) => Object.fromEntries(SHAPE.map((k) => [k, d[k]]));
 function joined(a, b) {
+  if (!b) return a;
   const out = {};
   for (const k of Object.keys(a)) {
     out[k] = new a[k].constructor(a[k].length + b[k].length);
@@ -36,26 +60,100 @@ function flap(g) {
   const p = cut.p.map((v, q) => {
     const i = (q / 3) | 0;
     const fold = own.data[i * 2 + 1];
-    const lift = (0.16 + g.thickness * 2.1) * Math.sqrt(clamp(fold / 0.9, 0, 1)) + 0.12 * clamp(fold / 4, 0, 1);
+    const lift = g.pressed?.[cut.from[i]] ? 0.02 : (0.16 + g.thickness * 2.1) * Math.sqrt(clamp(fold / 0.9, 0, 1)) + 0.12 * clamp(fold / 4, 0, 1);
     return v + nor[q] * lift;
   });
   for (let i = 0; i < p.length / 3; i++) {
     // Relabel the edges so the flap gets its own line of topstitching.
-    edge.data[i * 4] = edge.data[i * 4 + 1] = 50;
+    edge.data[i * 4] = 900;
+    edge.data[i * 4 + 1] = 50;
     edge.data[i * 4 + 2] = Math.max(own.data[i * 2], 0) + 0.02;
     trims.data[i * 4 + 1] = trims.data[i * 4 + 2] = trims.data[i * 4 + 3] = 99;
   }
   return shape(finish(p, cut.t, cut.attrs.slice(0, 4), g.thickness));
 }
 
+// A piece sewn on top of the garment, such as a pocket.
+function patch(g, { at, puff = 0.1, lift = 0 }) {
+  const [F, , E, T] = g.attrs.map((a) => a.data);
+  const inside = new Float64Array(g.p.length / 3);
+  for (let v = 0; v < inside.length; v++) inside[v] = Math.min(at(F[v * 2], F[v * 2 + 1], E[v * 4], T[v * 4 + 3], v, g), g.kind === 'top' ? -E[v * 4 + 3] : 99);
+  const cut = clip(g.p, g.t, [...g.attrs.slice(0, 4), { size: 1, data: inside }], (v) => inside[v]);
+  if (cut.t.length < 30) return null;
+  const nor = normals(cut.p, cut.t);
+  const deep = cut.attrs[4].data;
+  const p = cut.p.map((v, q) => {
+    const i = (q / 3) | 0;
+    return v + nor[q] * (g.pressed?.[cut.from[i]] ? 0.03 : g.thickness + 0.05 + lift + puff * (1 - Math.exp(-Math.max(deep[i], 0) / 2)));
+  });
+  for (let i = 0; i < deep.length; i++) {
+    cut.attrs[2].data[i * 4] = 900;
+    cut.attrs[2].data[i * 4 + 1] = 999; // marks a patch for the shader
+    cut.attrs[2].data[i * 4 + 2] = g.collar + Math.max(deep[i], 0) + 0.02;
+    for (const c of [1, 2, 3]) cut.attrs[3].data[i * 4 + c] = 99;
+  }
+  return shape(finish(p, cut.t, cut.attrs.slice(0, 4), g.thickness, () => false));
+}
+
+// A drawstring hanging down the front, resting on the cloth.
+function cord(g, across, from, length) {
+  const E = g.attrs[2].data;
+  const path = [];
+  const find = (x, y) => {
+    let best = Infinity;
+    let at = -1;
+    for (let i = 0; i < g.p.length / 3; i++) {
+      if (g.p[i * 3 + 2] < (g.kind === 'bottom' ? g.cz : 0) || g.hidden?.[i]) continue;
+      const d = (g.p[i * 3] - x) ** 2 + (g.p[i * 3 + 1] - y) ** 2;
+      if (d < best) [best, at] = [d, i];
+    }
+    return best < 3 ? at : -1;
+  };
+  // Where the front edge of the cloth is, in the middle.
+  let top = -Infinity;
+  for (let i = 0; i < g.p.length / 3; i++) if (g.p[i * 3 + 2] > 0 && Math.abs(g.p[i * 3]) < 3.5 && E[i * 4 + 2] < 0.5) top = Math.max(top, g.p[i * 3 + 1]);
+  for (let k = 0; k <= 14; k++) {
+    const t = k / 14;
+    const y = top - from - length * t;
+    const i = find(across(y, t), y);
+    if (i < 0) break;
+    path.push([across(y, t), y, g.p[i * 3 + 2] + 0.32]);
+  }
+  if (path.length < 8) return null;
+  // Hang straight rather than following every fold.
+  for (let pass = 0; pass < 6; pass++) for (let i = 1; i < path.length - 1; i++) path[i][2] = Math.max(path[i][2], (path[i - 1][2] + path[i + 1][2]) / 2);
+  const SIDES = 7;
+  const d = { positions: [], normals: [], index: [], flat: [], tube: [], edge: [], trim: [] };
+  path.forEach(([x, y, z], i) => {
+    const r = i === path.length - 1 ? 0.12 : i === path.length - 2 ? 0.34 : 0.24;
+    for (let q = 0; q <= SIDES; q++) {
+      const a = (q / SIDES) * 2 * Math.PI;
+      d.positions.push(x + Math.cos(a) * r, y, z + Math.sin(a) * r);
+      d.normals.push(Math.cos(a), 0, Math.sin(a));
+      d.flat.push(700 + (q / SIDES) * 1.5, y);
+      d.tube.push(0, 0);
+      d.edge.push(900, 50, 50, -50);
+      d.trim.push(99, 99, 99, 99);
+      if (i && q < SIDES) {
+        const k = i * (SIDES + 1) + q;
+        d.index.push(k, k - SIDES - 1, k - SIDES, k, k - SIDES, k + 1);
+      }
+    }
+  });
+  return Object.fromEntries(Object.entries(d).map(([k, v]) => [k, k === 'index' ? new Uint32Array(v) : new Float32Array(v)]));
+}
+
 // Buttons sit down one front edge, on the wearer's right.
 function jacketButtons(g) {
   if (g.front.closure !== 'Buttons') return [];
   const [E, T] = [g.attrs[2].data, g.attrs[3].data];
-  const { breakY, lapel, length } = g.front;
-  const top = lapel ? breakY - 1.5 : g.hemY + length - 14;
-  const count = lapel ? 2 : Math.max(3, Math.round(length / 12));
-  const gap = lapel ? 11 : (top - g.hemY - 7) / (count - 1);
+  const { breakY, lapel, length, shirt, closed, polo, placketEnd, throat } = g.front;
+  // Down the middle when done up, along one edge when open.
+  const line = closed ? 0 : 1.7;
+  const top = lapel ? breakY - 1.5 : shirt ? (closed ? Math.min(g.shut - 0.6, throat - 1) : throat - 6) : closed ? g.shut - 2 : g.hemY + length - 14;
+  const low = polo ? g.hemY + placketEnd + 2.5 : g.hemY + (shirt ? 10 : 7);
+  const count = lapel ? 2 : polo ? 2 : Math.max(3, Math.round((top - low) / (shirt ? 8.8 : 11)) + 1);
+  const gap = lapel ? 11 : (top - low) / (count - 1);
   const nor = normals(g.p, g.t);
   const out = [];
   for (let k = 0; k < count; k++) {
@@ -63,11 +161,11 @@ function jacketButtons(g) {
     let best = Infinity;
     let at = 0;
     for (let i = 0; i < g.p.length / 3; i++) {
-      if (g.p[i * 3] > 0 || T[i * 4 + 3] > 6 || g.hidden?.[i]) continue;
-      const d = (E[i * 4] + g.hemY - y) ** 2 + (T[i * 4 + 3] - 1.7) ** 2;
+      if ((!closed && g.p[i * 3] > 0) || T[i * 4 + 3] > 6 || g.hidden?.[i]) continue;
+      const d = (E[i * 4] + g.hemY - y) ** 2 + (T[i * 4 + 3] - line) ** 2;
       if (d < best) [best, at] = [d, i];
     }
-    if (best < 4) out.push({ at: g.p.slice(at * 3, at * 3 + 3), facing: Array.from(nor.slice(at * 3, at * 3 + 3)), size: lapel ? 1.15 : 0.95 });
+    if (best < 4) out.push({ at: g.p.slice(at * 3, at * 3 + 3), facing: Array.from(nor.slice(at * 3, at * 3 + 3)), size: shirt ? 0.55 : lapel ? 1.15 : 0.95, pearl: shirt });
   }
   return out;
 }
@@ -137,7 +235,7 @@ function withFittings(out, g) {
     // Far from every edge, so no seams are drawn on them.
     edge: join(out.edge, fill(4, (i, c) => (c === 3 ? -50 : 50))),
     trim: join(out.trim, fill(4, () => 99)),
-    buttons: [{ at: g.p.slice(button * 3, button * 3 + 3), facing: [0, 0, 1], size: 0.86, metal: !g.tailored }],
+    buttons: [{ at: g.p.slice(button * 3, button * 3 + 3), facing: [0, 0, 1], size: 0.86, metal: g.style !== 'Tailored' }],
   };
 }
 
@@ -234,7 +332,9 @@ export function tuckUnder(inner, outer) {
     if (near < 0) continue;
     const e = near * 4;
     const sleeve = E[e + 3] > 0;
-    const depth = Math.min(sleeve ? E[e + 1] : E[e], E[e + 2], sleeve ? 99 : T[e + 3]);
+    // A front that is done up only has an edge above where it parts.
+    const slit = sleeve ? 99 : outer.shut != null ? Math.hypot(T[e + 3], Math.max(0, outer.shut - P[near * 3 + 1])) : T[e + 3];
+    const depth = Math.min(sleeve ? E[e + 1] : E[e], E[e + 2], slit);
     // Past the outer layer's edge the inner one is free.
     if (depth < 0.15) continue;
     fixed[i] = 1;
@@ -271,7 +371,8 @@ export function tuckUnder(inner, outer) {
   }
   const t = [];
   for (let i = 0; i < inner.t.length; i += 3) if (!(hidden[inner.t[i]] && hidden[inner.t[i + 1]] && hidden[inner.t[i + 2]])) t.push(inner.t[i], inner.t[i + 1], inner.t[i + 2]);
-  return { ...inner, p, t, hidden };
+  const pressed = inner.pressed ? inner.pressed.map((v, i) => v || fixed[i]) : fixed;
+  return { ...inner, p, t, hidden, pressed };
 }
 
 // Press a tucked-in top against the inside of a waistband.

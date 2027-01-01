@@ -11,6 +11,7 @@ const TOP = {
 };
 export const PLACES = {
   tee: TOP,
+  shirt: { 'Left chest': TOP['Left chest'], 'Right chest': { side: 0, size: 8, at: (a) => [-9.5, a.chest + 6] }, Back: TOP.Back, 'Left sleeve': TOP['Left sleeve'], 'Right sleeve': TOP['Right sleeve'] },
   jumper: TOP,
   jacket: { 'Left chest': { ...TOP['Left chest'], at: (a) => [12, a.chest + 5] }, 'Right chest': { side: 0, size: 8, at: (a) => [-12, a.chest + 5] }, Back: TOP.Back, 'Left sleeve': TOP['Left sleeve'], 'Right sleeve': TOP['Right sleeve'] },
   trousers: {

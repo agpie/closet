@@ -53,7 +53,10 @@ export function makeBottom(t, b, cloth, quality, under = null, ready = null) {
 
   // Legs: tubes that start slim and take their true width when they settle.
   const kneeY = lerp(crotch, 0, 0.39);
-  const legR = (y) => (y > kneeY ? lerp(t.knee, t.thigh, smoothstep(kneeY, crotch - 3, y)) : lerp(t.hem, t.knee, clamp((y - hemY) / Math.max(kneeY - hemY, 1), 0, 1))) / Math.PI;
+  // A ribbed ankle draws in sharply, and the leg spills over it.
+  const ankle = t.cuffRib ? Math.min(t.hem * 1.55, t.knee) : t.hem;
+  const legR = (y) => t.cuffRib && y < hemY + t.cuffRib + 4 ? lerp(t.hem, legW(y), smoothstep(hemY + t.cuffRib - 0.5, hemY + t.cuffRib + 3.5, y)) / Math.PI : legW(y) / Math.PI;
+  const legW = (y) => (y > kneeY ? lerp(t.knee, t.thigh, smoothstep(kneeY, crotch - 3, y)) : lerp(ankle, t.knee, clamp((y - hemY) / Math.max(kneeY - hemY, 1), 0, 1)));
   const rows = [];
   const legs = [];
   const count = 18;
@@ -139,7 +142,7 @@ export function makeBottom(t, b, cloth, quality, under = null, ready = null) {
         const legsW = Math.max(0, legR(Math.min(y, crotch - 1)) / startR(Math.min(y, crotch - 1)) - 1);
         wide[i] = lerp(hips, legsW, s);
         // A little spare length where trousers crease: crotch, back of knee, ankle.
-        tall[i] = 0.035 * Math.exp(-(((y - crotch + 3) / 7) ** 2)) + 0.03 * Math.exp(-(((y - kneeY) / 8) ** 2)) + (stack / 22) * smoothstep(hemY + 26, hemY + 4, y);
+        tall[i] = 0.035 * Math.exp(-(((y - crotch + 3) / 7) ** 2)) + 0.03 * Math.exp(-(((y - kneeY) / 8) ** 2)) + (stack / 22) * smoothstep(hemY + 26, hemY + 4, y) + (t.cuffRib ? 0.1 * smoothstep(hemY + t.cuffRib + 16, hemY + t.cuffRib + 3, y) * smoothstep(hemY + t.cuffRib - 1, hemY + t.cuffRib + 2, y) : 0);
         sides[i] = y < crotch - 5 ? Math.sign(x) : 0;
         hold[i] = smoothstep(top - BAND - 3, top - BAND + 1, y) * 0.35;
         gaps[i] = skin + 0.08 + baseAt(y);
@@ -220,8 +223,8 @@ export function makeBottom(t, b, cloth, quality, under = null, ready = null) {
     attrs,
     thickness: cloth.thickness,
     collar: BAND,
-    rib: 0,
-    cuffRib: 0,
+    rib: t.cuffRib ?? 0,
+    cuffRib: t.cuffRib ?? 0,
     hemY,
     cz,
     ring,
@@ -229,8 +232,22 @@ export function makeBottom(t, b, cloth, quality, under = null, ready = null) {
     touch,
     anchor: { girth: TAU * ring, ring, thigh: crotch - 12, pocket: top - BAND - 14 },
     turnup: t.turnup,
-    tailored: t.style === 'Tailored',
+    style: t.style,
+    band: t.band ?? 'Loops',
+    patches: t.style === 'Cargo' ? cargo(crotch, t, thigh.cx) : [],
     under: { stack: [...(under?.stack ?? []), [top, skin + baseAt(top - 5) + 0.12 + clamp(spare(hipY), 0, 30) * 0.012]], sleeveEnd: under?.sleeveEnd ?? 0 },
     fit: [['waist', spare(top - 2)], ['hips', spare(hipY)], ['thigh', t.thigh * 2 - b.params.thigh]],
   };
+}
+
+// Cargo pockets: a bellows pocket and its flap on the outside of each thigh.
+function cargo(crotch, t, cx) {
+  const top = crotch - Math.min(13, t.inseam * 0.25);
+  const h = Math.min(19, t.inseam * 0.4);
+  const side = cx + t.thigh / 2; // the side seam, across the pattern
+  const box = (w, from, to) => (a, up, _, __, v, g) => (Math.abs(g.p[v * 3]) < cx + 1 ? -9 : Math.min(w - Math.abs(Math.abs(a) - side), from - up, up - to));
+  return [
+    { at: box(8.4, top, top - h), puff: 0.7 },
+    { at: box(8.8, top + 1.2, top - 4.6), puff: 0.35, lift: 0.5 },
+  ];
 }

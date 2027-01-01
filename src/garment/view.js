@@ -25,7 +25,7 @@ varying vec2 vFlat; varying vec2 vTube; varying vec4 vEdges; varying vec4 vTrims
 uniform sampler2D fabric; uniform sampler2D ribbing;
 uniform sampler2D art; uniform int artCount; uniform vec4 artRect[4]; uniform vec2 artSpin[4]; uniform vec2 artHow[4]; uniform float girth;
 vec4 ink = vec4(0.); float inkKind = 0.; float grip = 1.;
-uniform float jacket, zip, pocket, tailored, trousers, ring, denim, turnup, ribCm, ribHem, ribCuff, tileCm, relief, slub, collar, heather, deep;
+uniform float jacket, zip, pocket, tailored, trousers, ring, denim, turnup, ribCm, ribHem, ribCuff, tileCm, relief, slub, collar, heather, deep, plain, cargo, elastic, closed, polo, binding;
 vec4 fab; float seam; float shade;
 float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
@@ -39,6 +39,7 @@ float segment(vec2 p, vec2 a, vec2 b){ vec2 q = p - a, d = b - a; return length(
 vec2 tailoring(vec2 front, vec2 back, bool isBack, float down){
   float q = ring * 1.5708;
   if (down < collar) return vec2(0.);
+  if (plain > 0.) return vec2(isBack ? 0. : line(segment(vec2(abs(front.x), down), vec2(q - .9, collar + 1.5), vec2(q - .7, collar + 17.)), .08), 0.);
   if (tailored > 0.) {
     // Slanted front pockets, one welt at the back, and nothing topstitched.
     if (!isBack) return vec2(line(segment(vec2(abs(front.x), down), vec2(q - 5., collar), vec2(q - .8, collar + 16.)), .08), 0.);
@@ -48,7 +49,7 @@ vec2 tailoring(vec2 front, vec2 back, bool isBack, float down){
   if (!isBack) {
     float fly = front.x > 0. ? (down < collar + 9. ? abs(front.x - 3.6) : abs(length(vec2(front.x, max(down - collar - 9., 0.) * .72)) - 3.6)) : 99.;
     vec2 p = vec2(abs(front.x), down);
-    vec2 a = vec2(q - 8.5, collar), b = vec2(q - .6, collar + 15.);
+    vec2 a = vec2(q - mix(8.5, 5., cargo), collar), b = vec2(q - .6, collar + 15.);
     float open = segment(p, a, b);
     float inner = segment(p, a - vec2(.65, 0.), b - vec2(.65, -.4));
     return vec2(line(open, .09), line(fly, .035) * dashes(down + front.x) + line(inner, .035) * dashes(down));
@@ -60,13 +61,30 @@ vec2 tailoring(vec2 front, vec2 back, bool isBack, float down){
   float box = max(max(abs(h.x) - 7.2, -h.y - 7.5), foot);
   return vec2(line(box, .07), (line(box + .35, .03) + line(h.y + 6., .03) * step(box, -.3)) * dashes(p.x + p.y));
 }
+// A front that is done up: x runs across from the middle, gap from the
+// edge where it is open at the neck.
+vec2 shutFront(float x, float gap, float up){
+  if (up < polo) return vec2(0.);
+  vec2 r = vec2(0.);
+  float w = polo > 0. ? 1.7 : 1.6;
+  float split = step(.03, abs(x) - gap); // above where it parts
+  if (zip > .5) r.y += line(gap - 1.5, .035) * dashes(up) + line(gap - .5, .03) * dashes(up);
+  else {
+    float over = mix(x + w, gap, split);
+    r.x += line(over, .07) * (1. - split);
+    r.y += line(mix(abs(x) - w + .35, gap - 2.9, split), .03) * dashes(up) + line(gap - .4, .03) * split * dashes(up);
+  }
+  if (polo > 0. && abs(x) < w) { r.x += line(up - polo, .06); r.y += line(up - polo - .5, .03) * dashes(x) + line(up - polo - 2.2, .03) * dashes(x); }
+  return r;
+}
 // Jacket fronts: across from the middle, and up from the hem.
 vec2 fronts(float across, float up, float edge){
   vec2 r = vec2(0.);
-  if (zip < .5) r.y += line(edge - 3.4, .035) * dashes(up);
+  if (closed > .5) r = shutFront(across, edge, up);
+  else if (zip < .5) r.y += line(edge - 3.4, .035) * dashes(up);
   else r.y += line(edge - 1.5, .035) * dashes(up);
-  r.y += line(edge - .5, .03) * dashes(up);
-  vec2 p = vec2(across - 15.5, up - 15.);
+  if (closed < .5) r.y += line(edge - .5, .03) * dashes(up);
+  vec2 p = vec2(abs(across) - 15.5, up - 15.);
   if (pocket > 1.5) {
     p = mat2(.978, .208, -.208, .978) * (p - vec2(0., 3.));
     float box = max(abs(p.x) - 7., abs(p.y) - .9);
@@ -131,6 +149,7 @@ export function createGarment(studio, name, pictureOf) {
     girth: { value: 100 },
     jacket: { value: 0 },
     zip: { value: 0 },
+    ...Object.fromEntries(['plain', 'cargo', 'elastic', 'closed', 'polo', 'binding'].map((k) => [k, { value: 0 }])),
     pocket: { value: 0 },
     tailored: { value: 0 },
     trousers: { value: 0 },
@@ -153,6 +172,7 @@ export function createGarment(studio, name, pictureOf) {
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
+        bool onPatch = vEdges.y > 900.;
         bool onSleeve = vEdges.w > 0.;
         bool onNeck = vEdges.z < collar;
         bool onHem = !onNeck && !onSleeve && vEdges.x < ribHem;
@@ -174,24 +194,33 @@ export function createGarment(studio, name, pictureOf) {
         float cuffRows = line(vEdges.y - 2.1, .035) + line(vEdges.y - 2.6, .035);
         float stitched = (onSleeve || ribHem > 0. ? 0. : hemRows * dashes(vFlat.x)) + (onSleeve && ribCuff == 0. ? cuffRows * dashes(vTube.x) : 0.) + (ribHem > 0. ? 0. : line(vEdges.z - collar - .45, .03) * dashes(vTrims.x));
         float joins = line(vEdges.z - collar, .07) + line(vEdges.w, .07) + (ribHem > 0. && !onSleeve ? line(vEdges.x - ribHem, .07) : 0.) + (ribCuff > 0. && onSleeve ? line(vEdges.y - ribCuff, .07) : 0.) + (onCollar ? 0. : line(vTrims.y, .06)) + (onSleeve ? 0. : line(vTrims.z, .05));
+        if (onPatch) { joins = 0.; stitched = (line(vEdges.z - collar - .35, .03) + line(vEdges.z - collar - 1., .03)) * dashes(vFlat.x + vFlat.y); }
+        if (binding > 0. && !onSleeve) { joins += line(vTrims.w - 1.1, .06); }
         float seamExtra = 0.;
-        if (trousers > 0.) {
+        if (trousers > 0. && !onPatch) {
           vec2 cut = tailoring(vFlat, vTube, onSleeve, vEdges.z);
           joins += cut.x;
-          stitched += cut.y + line(vEdges.z - .3, .03) * dashes(vTrims.x) + line(vEdges.z - collar + .3, .03) * dashes(vTrims.x);
+          stitched += cut.y;
+          if (elastic > 0.) {
+            // Gathered onto elastic: soft upright puckers, and rows of stitching.
+            float fade = smoothstep(collar + 9., collar - .5, vEdges.z);
+            float g1 = noise(vec2(vTrims.x * 1.15, 3. + vEdges.z * .05)) + .6 * noise(vec2(vTrims.x * 2.3, 9. + vEdges.z * .1));
+            seamExtra += (g1 - .8) * .22 * fade;
+            stitched = cut.y + (line(vEdges.z - 1., .03) + line(vEdges.z - 2., .03) + line(vEdges.z - 3., .03)) * dashes(vTrims.x);
+          } else stitched += line(vEdges.z - .3, .03) * dashes(vTrims.x) + line(vEdges.z - collar + .3, .03) * dashes(vTrims.x);
           if (tailored > 0.) {
             float mid = abs(abs(onSleeve ? vTube.x : vFlat.x) - ring * .72);
-            seamExtra = .05 * exp(-mid * mid / .02) * smoothstep(14., 34., vEdges.z);
+            seamExtra += .05 * exp(-mid * mid / .02) * smoothstep(14., 34., vEdges.z);
           }
           if (turnup > .4) { joins += line(vEdges.x - turnup, .1); stitched *= step(turnup, vEdges.x); }
         }
         float teeth = 0.;
-        if (jacket > 0. && !onSleeve && vEdges.x < 49.) {
-          vec2 cut = fronts(abs(vFlat.x), vEdges.x, vTrims.w);
+        if (jacket > 0. && !onSleeve && !onPatch && vEdges.x < 800.) {
+          vec2 cut = fronts(closed > .5 ? vFlat.x : abs(vFlat.x), vEdges.x, vTrims.w);
           bool isFront = abs(vFlat.x) < ring * 1.5;
           joins += isFront ? cut.x : 0.;
           stitched += isFront ? cut.y : 0.;
-          teeth = zip * step(vTrims.w, .42);
+          teeth = zip * step(vTrims.w, .42) * step(3., vEdges.z);
         }
         // Heights in centimetres: turned hems and the collar stand slightly proud.
         seam = seamExtra - joins * .055 - stitched * .03
@@ -259,6 +288,7 @@ export function createGarment(studio, name, pictureOf) {
   const buttonShape = new THREE.LatheGeometry([[0.84, 0], [0.86, 0.1], [0.78, 0.2], [0.62, 0.2], [0.5, 0.15], [0, 0.16]].map(([x, y]) => new THREE.Vector2(x, y)), 40).rotateX(Math.PI / 2);
   const brass = new THREE.MeshStandardMaterial({ color: '#8d7a5c', metalness: 0.85, roughness: 0.42 });
   const horn = new THREE.MeshStandardMaterial({ color: '#2f2620', roughness: 0.35 });
+  const pearl = new THREE.MeshStandardMaterial({ color: '#e9e4d8', roughness: 0.25 });
   studio.scene.add(buttons);
 
   // All of a garment's graphics share one sheet, so they cost one texture.
@@ -342,11 +372,17 @@ export function createGarment(studio, name, pictureOf) {
         u.jacket.value = data.jacket ? 1 : 0;
         u.zip.value = data.jacket?.closure === 'Zip' ? 1 : 0;
         u.pocket.value = { Patch: 1, Welt: 2 }[data.jacket?.pockets] ?? 0;
-        u.tailored.value = data.tailored ? 1 : 0;
+        u.tailored.value = data.style === 'Tailored' ? 1 : 0;
+        u.plain.value = data.style === 'Plain' ? 1 : 0;
+        u.cargo.value = data.style === 'Cargo' ? 1 : 0;
+        u.elastic.value = data.kind === 'bottom' && data.band !== 'Loops' ? 1 : 0;
+        u.closed.value = data.jacket?.closed ? 1 : 0;
+        u.polo.value = data.jacket?.placketEnd ?? 0;
+        u.binding.value = data.sleeveless ? 1 : 0;
         if (data.jacket) u.ring.value = 18;
         buttons.clear();
-        for (const { at, facing, size, metal } of data.buttons ?? []) {
-          const b = new THREE.Mesh(buttonShape, metal ? brass : horn);
+        for (const { at, facing, size, metal, pearl: shell } of data.buttons ?? []) {
+          const b = new THREE.Mesh(buttonShape, shell ? pearl : metal ? brass : horn);
           b.castShadow = b.receiveShadow = true;
           b.position.set(...at).addScaledVector(new THREE.Vector3(...facing), 0.06);
           b.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(...facing).normalize());

@@ -42,7 +42,7 @@ const fits = {};
 for (const g of SLOTS) {
   const old = saved[g];
   // On a first visit the mannequin wears one of each.
-  const worn = old ? old.worn === true : !saved.body && kindOf(g) === g;
+  const worn = old ? old.worn === true : !saved.body && ['tee', 'jumper', 'trousers', 'jacket'].includes(g);
   state[g] = { ...readGarment(kindOf(g), old), worn, tucked: old?.tucked === true, item: typeof old?.item === 'string' ? old.item : null };
   if (Number.isFinite(old?.layer)) state[g].layer = old.layer;
   fits[g] = usualFit(kindOf(g), saved.fits?.[g]);

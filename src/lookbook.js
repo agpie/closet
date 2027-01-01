@@ -4,7 +4,7 @@ import { button, el } from './controls.js';
 import { nameColour } from './colours.js';
 import { photoUrl } from './images.js';
 
-const SHOT = 3; // raise this to have every picture taken again
+const SHOT = 4; // raise this to have every picture taken again
 export const titleOf = (o) => (/^Outfit \d+$/.test(o.name ?? '') ? '' : o.name ?? '');
 
 export function createLookbook({ outfits, items, nameOf, thumb, orderOf, matches, keep, forget, takePicture, wearLook, openItem, ask, say, newId, current, onChange }) {

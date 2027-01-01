@@ -210,12 +210,13 @@ export function relax(m, passes, still) {
 // Keep the part of a surface where `inside` is positive, cutting through
 // triangles and carrying every attribute along.
 export function clip(p, t, attrs, inside) {
-  const out = { p: [], t: [], attrs: attrs.map((a) => ({ ...a, data: [] })) };
+  const out = { p: [], t: [], from: [], attrs: attrs.map((a) => ({ ...a, data: [] })) };
   const ids = new Map();
   const put = (key, from) => {
     if (!ids.has(key)) {
       ids.set(key, out.p.length / 3);
       const [a, b, f] = from;
+      out.from.push(a); // a point it came from
       for (let c = 0; c < 3; c++) out.p.push(p[a * 3 + c] + (p[b * 3 + c] - p[a * 3 + c]) * f);
       attrs.forEach(({ size, data, period }, k) => {
         for (let c = 0; c < size; c++) {

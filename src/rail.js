@@ -203,6 +203,7 @@ export function createRail(studio) {
   const oak = new THREE.MeshStandardMaterial({ color: '#8f6a45', roughness: 0.6 });
   const rubber = new THREE.MeshStandardMaterial({ color: '#1d1c1b', roughness: 0.7 });
   const horn = new THREE.MeshStandardMaterial({ color: '#2f2620', roughness: 0.35 });
+  const pearl = new THREE.MeshStandardMaterial({ color: '#e9e4d8', roughness: 0.25 });
   const antique = shiny({ color: '#8d7a5c', metalness: 0.85, roughness: 0.42 }, 1.5);
   group.add(frame(brass, oak, rubber));
 
@@ -260,10 +261,10 @@ export function createRail(studio) {
     // Buttons and zips, merged by what they are made of.
     const trims = new Map();
     const trim = (material, geometry) => trims.set(material, [...(trims.get(material) ?? []), geometry]);
-    for (const { at, facing, size, metal } of shape.buttons) {
+    for (const { at, facing, size, metal, pearl: shell } of shape.buttons) {
       const b = buttonShape.clone().scale(size / 1.72, size / 1.72, size / 1.72);
       b.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(...facing).normalize()));
-      trim(metal ? antique : horn, b.translate(...at));
+      trim(shell ? pearl : metal ? antique : horn, b.translate(...at));
     }
     for (const line of shape.zip) trim(steel, tube(line, 0.2, 40, 6));
     for (const [material, list] of trims) {
