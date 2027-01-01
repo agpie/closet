@@ -367,7 +367,7 @@ function top(kind, spec, rand, out) {
     const [dz, dy] = [Math.sin(out), -Math.cos(out)];
     const tip = S - 1.6;
     const y0 = shoulderY(tip) - 0.1;
-    const marks = Array.from({ length: long ? 19 : 13 }, (_, i) => (i / (long ? 18 : 12)) ** 1.5 * sl);
+    const marks = Array.from({ length: long ? 16 : 13 }, (_, i) => (i / (long ? 15 : 12)) ** 1.5 * sl);
     const stops = cuffRib ? [...marks.filter((s) => s < sl - cuffRib - 1.9), sl - cuffRib - 1.4, sl - cuffRib, sl - cuffRib * 0.5, sl] : [...marks.filter((s) => s < sl - 2.9), sl - 2.4, sl - 2, sl];
     const section = (s) => {
       const t = s / sl;
