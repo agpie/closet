@@ -13,8 +13,9 @@ const STAND = 0.38;
 export function armClearance(top, p) {
   const ease = (Math.max(0, top.chest * 2 - p.chest) / (2 * Math.PI)) * STAND + 0.8;
   const u = p.height / 178;
-  const side = 17.3 * u * Math.pow(p.chest / 98, 0.85) + ease + 2.2 + (top.sleeve > 40 ? 1.2 : 0) + (top.open !== undefined ? 1.6 : 0);
-  const reach = clamp(top.sleeve + (top.shoulder - p.shoulder) / 2, 12, 26);
+  const length = top.arms === 'None' ? 0 : top.sleeve;
+  const side = 17.3 * u * Math.pow(p.chest / 98, 0.85) + ease + 2.2 + (length > 40 ? 1.2 : 0) + (top.open === undefined ? 0 : top.front ? 0.5 : 1.6);
+  const reach = clamp(length + (top.shoulder - p.shoulder) / 2, 12, 26);
   return clamp(Math.asin(clamp((side + 4.9 * u - (p.shoulder / 2 - 3.4 * u)) / reach, 0, 0.43)), 0, 0.44);
 }
 
@@ -50,8 +51,16 @@ export function makeTop(tee, b, cloth, quality, under = null, tuck = null, ready
     return y;
   };
   // Width is measured between the collar seams; the ribbing fills in from there.
-  const jacket = tee.open !== undefined;
-  const halfNeck = jacket ? 8.6 * u : Math.max(tee.neckWidth / 2 - tee.collar * 0.75, 5);
+  const jacket = tee.open !== undefined; // has a front that opens
+  const shirt = tee.front !== undefined;
+  const polo = tee.front === 'Polo';
+  const closed = jacket && (polo || tee.done === 'Closed');
+  const hooded = tee.neck === 'Hood';
+  const turned = jacket && tee.neck === 'Shirt'; // a collar folded over a band
+  const stands = jacket && !hooded && !shirt && !turned; // a collar that stands up round the neck
+  const sleeveless = tee.arms === 'None';
+  const ribbedNeck = hooded || shirt || turned || (stands && tee.neck !== 'Stand') ? 0 : tee.collar;
+  const halfNeck = stands ? 8.6 * u : shirt || turned ? (shirt ? 7.5 : 8.2) * u : Math.max(tee.neckWidth / 2 - ribbedNeck * 0.75, 5);
   const neckY = surfaceY((x, y, z) => torsoBody(x, y, z) - 0.4 - base, halfNeck, ridge);
   const hemY = tuck ? tuck.y - 5 : Math.max(neckY - tee.length, 12);
 
@@ -70,7 +79,7 @@ export function makeTop(tee, b, cloth, quality, under = null, tuck = null, ready
   const chestLevel = Math.round(((mark.chest - y0) / (y1 - y0)) * (levels - 1));
   const near = 0.35 + cloth.thickness;
   // A jacket's collar stands clear of the neck.
-  const gapAt = (y) => baseAt(y) + near + (jacket ? 0.3 * smoothstep(mark.shoulder - 2, mark.shoulder + 4, y) : 0);
+  const gapAt = (y) => baseAt(y) + near + (stands ? 0.3 * smoothstep(mark.shoulder - 2, mark.shoulder + 4, y) : 0);
   const waistY = Math.max(mark.waist, hemY + 6);
   const width = (y) => {
     if (y > waistY) return 2 * lerp(waistW, tee.chest, smoothstep(waistY, mark.chest, y));
@@ -159,7 +168,7 @@ export function makeTop(tee, b, cloth, quality, under = null, tuck = null, ready
   const sleeveR = (ly) => {
     const t = clamp((drop - ly) / Math.max(drop - end - cuffRib, 1), 0, 1);
     if (!cuffRib) return lerp(topR, cuffR, t);
-    return lerp(cuffR, lerp(topR, cuffR * 1.45, t), smoothstep(end + cuffRib - 0.5, end + cuffRib + 3.5, ly));
+    return lerp(cuffR, lerp(topR, Math.min(topR, cuffR * 1.45), t), smoothstep(end + cuffRib - 0.5, end + cuffRib + 3.5, ly));
   };
   const startR = (ly) => {
     const a = armR(ly);
@@ -189,16 +198,31 @@ export function makeTop(tee, b, cloth, quality, under = null, tuck = null, ready
   const open = startR(end);
 
   const armpit = frame.toWorld(-ar, -11 * u, 0)[1] - Math.max(0, spare / TAU) * 0.7 - dropped * 0.35;
-  const torso = (x, y, z) => smin(tube(x, y, z), torsoBody(x, y, z) - 0.4 - baseAt(y) - (jacket ? 0.4 * smoothstep(mark.shoulder, mark.shoulder + 5, y) : 0), 3);
+  const torso = (x, y, z) => smin(tube(x, y, z), torsoBody(x, y, z) - 0.4 - baseAt(y) - (stands ? 0.4 * smoothstep(mark.shoulder, mark.shoulder + 5, y) : 0), 3);
   const sleeved = (x, y, z) => smin(sleeve(x, y, z), armBody(x, y, z) - 0.35 - baseOnArm(frame.toLocal(x, y, z)[1]), 1.5);
   const solid = (x, y, z) => {
     x = Math.abs(x);
+    if (sleeveless) return torso(x, y, z);
     return smin(torso(x, y, z), sleeved(x, y, z), lerp(0.25, 4.5, smoothstep(armpit - 7, armpit + 1, y)));
   };
 
   // Edges
   const local = (x, y, z) => frame.toLocal(Math.abs(x), y, z);
-  const onSleeve = (x, y, z) => torso(Math.abs(x), y, z) - sleeved(Math.abs(x), y, z);
+  // An armhole scoops from the strap down to the side.
+  const holeTop = surfaceY((x, y, z) => torsoBody(x, y, z) - 0.4 - base, Math.min(seamX, b.params.shoulder / 2 - 2.5 * u), ridge);
+  const hole = { y: holeTop, h: clamp(tee.armhole ?? 22, 12, holeTop - hemY - 8) };
+  hole.x = radius(Math.PI / 2, hole.y - hole.h) + 1;
+  hole.w = Math.max(hole.x - seamX, 2);
+  const armCut = (x, y, z) => {
+    if (!sleeveless) return 99;
+    // Cut a little further in at the front.
+    const w = hole.w + 1.2 * smoothstep(-2, 5, z - ridge);
+    const p = Math.max(0, hole.x - Math.abs(x)) / w;
+    const q = Math.max(0, hole.y - y) / hole.h;
+    const r = Math.hypot(p, q) || 1e-3;
+    return (r - 1) / Math.max(Math.hypot(p / (w * r), q / (hole.h * r)), 0.02);
+  };
+  const onSleeve = (x, y, z) => sleeveless ? -20 : torso(Math.abs(x), y, z) - sleeved(Math.abs(x), y, z);
   const cuffCut = (x, y, z) => {
     const s = local(x, y, z)[1] - end;
     return Math.max(s, -onSleeve(x, y, z) * 0.8);
@@ -206,12 +230,13 @@ export function makeTop(tee, b, cloth, quality, under = null, tuck = null, ready
   // A roll neck simply ends partway up the neck, lower at the front.
   const rollTop = mark.shoulder + 3.6 * u + tee.collar * 0.72;
   const hemCut = (x, y, z) => Math.max(y - hemY, onSleeve(x, y, z) * 0.8);
+  const neckDepth = shirt || turned ? 7.2 * u : tee.neckDrop ?? 9;
   const neckCut = (x, y, z) => {
-    if (jacket) return mark.shoulder + 7.2 * u - y - (z - ridge) * 0.5;
+    if (stands) return mark.shoulder + 7.2 * u - y - (z - ridge) * 0.5;
     if (tee.neck === 'Roll') return rollTop - y - (z - ridge) * 0.22;
     x = Math.abs(x);
     const front = smoothstep(-2.5, 2.5, z - ridge);
-    const depth = lerp(2.2, tee.neckDrop, front);
+    const depth = lerp(shirt || turned ? 1.4 : 2.2, neckDepth, front);
     const below = Math.max(neckY - y, 0) / depth;
     const round = Math.hypot(x / halfNeck, below);
     // A V is the same opening with straight sides at the front.
@@ -220,14 +245,25 @@ export function makeTop(tee, b, cloth, quality, under = null, tuck = null, ready
   };
   // Open front: half the gap at each height. Lapels open wide above the break.
   const breakY = lerp(hemY, mark.shoulder, 0.42);
+  // Done up, the two sides meet: `shut` is where they part below the neck.
+  const throat = hooded || shirt || turned ? neckY - neckDepth : mark.shoulder + 1.6 * u;
+  const shut = !closed ? null : tee.neck === 'Lapel' ? breakY : throat - (tee.undone ?? (tee.neck === 'Shirt' ? 8 : 3));
+  const placketEnd = polo ? Math.min(throat - 15, shut - 2) - hemY : 0;
   const gapeAt = (y) => {
     const hem = tee.open / 2;
+    if (closed) {
+      if (tee.neck === 'Lapel' && y > breakY) return lerp(0, 7.2 * u, clamp((y - breakY) / (mark.shoulder + 1 - breakY), 0, 1));
+      return Math.min((y - shut) * 0.34, 3.6 * u);
+    }
     if (tee.neck !== 'Lapel') return lerp(hem, 3.4 * u, Math.pow(clamp((y - hemY) / (mark.shoulder - hemY), 0, 1), 0.7));
     const mid = Math.max(hem * 0.4, 1.2);
     return y < breakY ? lerp(hem, mid, clamp((y - hemY) / (breakY - hemY), 0, 1)) : lerp(mid, 7.2 * u, clamp((y - breakY) / (mark.shoulder + 1 - breakY), 0, 1));
   };
   const frontCut = (x, y, z) => (jacket && z > ridge - 1 ? Math.abs(x) - gapeAt(y) : 99);
+  // Distance from the front edge, or from the middle where the front is shut.
+  const edgeOf = (x, y, z) => (!jacket ? armCut(x, y, z) : closed ? (z > ridge - 1 ? Math.abs(x) - Math.max(gapeAt(y), 0) : 99) : frontCut(x, y, z));
   const armSeam = (x, y, z) => {
+    if (sleeveless) return -20;
     x = Math.abs(x);
     const t = clamp((mark.shoulder - y) / Math.max(mark.shoulder - armpit, 1), 0, 1);
     const flatLine = x - (seamX - Math.sin(t * Math.PI) * 1.6 + t * Math.max(0, radius(Math.PI / 2, armpit) - seamX) * 0.7);
@@ -257,6 +293,7 @@ export function makeTop(tee, b, cloth, quality, under = null, tuck = null, ready
     m = trim(m, cuffCut, h, project);
     m = trim(m, neckCut, h, project);
     if (jacket) m = trim(m, frontCut, h, project);
+    if (sleeveless) m = trim(m, armCut, h, project);
     m = largest(m);
 
     let rest = m;
@@ -302,7 +339,7 @@ export function makeTop(tee, b, cloth, quality, under = null, tuck = null, ready
           p[i * 3 + 2] += out[1] * push;
         }
         const top = smoothstep(5 * u, 1.5 * u, Math.abs(z - ridge)) * smoothstep(seamX + 3, seamX - 2, Math.abs(x)) * (y > mark.shoulder - 8 * u ? 1 : 0);
-        const collar = smoothstep(tee.collar + 7, tee.collar * 0.5, neckCut(x, y, z));
+        const collar = smoothstep((stands ? tee.collar ?? 5 : ribbedNeck) + 7, (stands ? tee.collar ?? 5 : ribbedNeck) * 0.5, neckCut(x, y, z));
         hold[i] = Math.max(top * 0.5, collar * 0.35);
       }
       const axis = [Math.sin(arm.angle), -Math.cos(arm.angle), 0];
@@ -340,7 +377,7 @@ export function makeTop(tee, b, cloth, quality, under = null, tuck = null, ready
       tubeUv.push(Math.atan2(l[2] - bend(l[1]), l[0]) * sr * side, l[1]);
       const s = armSeam(x, y, z);
       edge.push(y - hemY, s > -4 ? l[1] - end : 99, neckCut(x, y, z), s);
-      trimUv.push(Math.atan2(x, z - ridge) * halfNeck, y > armpit && Math.abs(x) < seamX + 3 && y > neckY - 11 * u && tee.neck !== 'Roll' ? z - ridge : 99, y < armpit + 2 ? (Math.abs(Math.atan2(Math.abs(x), z - cz)) - Math.PI / 2) * ring : 99, s > 0 ? 99 : frontCut(x, y, z));
+      trimUv.push(Math.atan2(x, z - ridge) * halfNeck, y > armpit && Math.abs(x) < seamX + 3 && y > neckY - 11 * u && tee.neck !== 'Roll' ? z - ridge : 99, y < armpit + 2 ? (Math.abs(Math.atan2(Math.abs(x), z - cz)) - Math.PI / 2) * ring : 99, s > 0 ? 99 : edgeOf(x, y, z));
     }
     const attrs = [
       { size: 2, data: flat, period: C },
@@ -349,7 +386,7 @@ export function makeTop(tee, b, cloth, quality, under = null, tuck = null, ready
       { size: 4, data: trimUv, period: 2 * Math.PI * halfNeck },
     ];
 
-    if (jacket && tee.neck !== 'Stand') attrs.push({ size: 2, data: flaps(rest, tee, { neckCut, frontCut, gapeAt, breakY, ridge, gorge: mark.shoulder - 5.5 * u }) });
+    if (tee.neck === 'Lapel') attrs.push({ size: 2, data: flaps(rest, tee, { neckCut, frontCut, gapeAt, breakY, ridge, gorge: mark.shoulder - 5.5 * u }) });
 
 
     // Smoothing can pull cloth inwards: make sure nothing touches the skin.
@@ -369,10 +406,17 @@ export function makeTop(tee, b, cloth, quality, under = null, tuck = null, ready
     t: faces,
     attrs,
     thickness: cloth.thickness,
-    collar: jacket && tee.neck !== 'Stand' ? 0 : tee.collar,
+    collar: ribbedNeck,
     jacket,
     gapeAt,
-    front: jacket ? { closure: tee.closure, pockets: tee.pockets, lapel: tee.neck === 'Lapel', breakY, length: neckY - hemY } : null,
+    shut,
+    sleeveless,
+    ridge,
+    hood: hooded ? { size: 1 } : null,
+    collared: shirt || turned ? { leaf: tee.neck === 'Shirt' ? tee.collar : 0, stand: 3.4, base: skin + base + 0.1 } : null,
+    
+    front: jacket ? { closure: tee.closure, pockets: tee.pockets, lapel: tee.neck === 'Lapel', shirt, closed, polo, breakY, length: neckY - hemY, shut: closed ? shut - hemY : 0, placketEnd, throat } : null,
+    patches: pockets(tee, { chest: ready === 'plan' ? 0 : lookup(S, 0, mark.chest), rib: tuck ? 0 : rib, closed }),
     kind: 'top',
     rib: tuck ? 0 : rib,
     cuffRib,
@@ -382,13 +426,41 @@ export function makeTop(tee, b, cloth, quality, under = null, tuck = null, ready
     touch,
     anchor: { girth: C, chest: lookup(S, 0, mark.chest), back: lookup(S, Math.PI, mark.chest), sleeve: Math.max(seamTop - 11 * u, end + 5) },
     // What the next layer out needs to know.
-under: { stack: [...(under?.stack ?? []), [999, skin + base + 0.12 + clamp(spare, 0, 60) * 0.008]], sleeveEnd: end },
+    under: { stack: [...(under?.stack ?? []), [999, skin + base + 0.12 + clamp(spare, 0, 60) * 0.008]], sleeveEnd: sleeveless ? under?.sleeveEnd ?? 0 : end },
     fit: [
       ['chest', C - b.params.chest - TAU * baseAt(mark.chest)],
       ['waist', width(mark.waist) - b.params.waist - TAU * baseAt(mark.waist)],
       ...(!tuck && hemY + rib < mark.hip ? [['hips', width(mark.hip) - b.params.hip - TAU * baseAt(mark.hip)]] : []),
     ],
   };
+}
+
+// Pockets sewn on top. Each gives how far a point is inside the pocket, from
+// its place on the pattern: across from the middle, up, up from the hem, and
+// away from the front edge.
+function pockets(tee, { chest, rib }) {
+  const out = [];
+  const patch = (side, flap) => {
+    const shape = (a, up) => {
+      const [dx, dy] = [Math.abs(a - side * 9.2), up - chest + 1];
+      return Math.min(5.6 - dx, 6.3 - dy, dy + 6.3 - dx * 0.16);
+    };
+    out.push({ at: shape, puff: 0.06 });
+    if (flap) out.push({ at: (a, up) => Math.min(6 - Math.abs(a - side * 9.2), 6.9 - (up - chest + 1), up - chest - 1.6 + (6 - Math.abs(a - side * 9.2)) * 0.18), puff: 0.12, lift: 0.14 });
+  };
+  if (tee.pockets === 'Chest') patch(1, false);
+  if (tee.pockets === 'Two') [1, -1].forEach((s) => patch(s, true));
+  if (tee.pockets === 'Pouch') {
+    const w = Math.min(15, tee.chest * 0.27);
+    const split = tee.open !== undefined;
+    out.push({ at: (a, _, up, edge) => {
+      const h = up - rib - 0.4;
+      // Straight at the sides, then slanting in to the top: the hand openings.
+      const side = Math.min(w - Math.abs(a), (w - Math.abs(a) + (w * 0.42) * (1 - (h - 5) / 14) - w * 0.42 + 0) * 0.86);
+      return Math.min(side, h, 19 - h, split ? edge - 1 : 99);
+    }, puff: 0.35 });
+  }
+  return out;
 }
 
 // Folded collars and lapels. For every point of the jacket: how far it lies

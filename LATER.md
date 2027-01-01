@@ -4,7 +4,6 @@ Things we have agreed are good enough for now, to come back to.
 
 ## Outfits
 - [ ] Drag layers into a different order, instead of the arrows.
-- [ ] Wear a shirt or jacket beneath a jumper, once fronts can be done up.
 - [ ] Two layers on the legs, such as thermals under trousers.
 
 ## Rail
@@ -18,11 +17,11 @@ Things we have agreed are good enough for now, to come back to.
 - [ ] Tucked waist: tidy the edge where the top meets the waistband.
 
 ## Construction
-- [ ] Jacket: let it be done up, not only worn open.
-- [ ] Jacket: bring the collar closer to the neck at the sides.
-- [ ] Trousers: choose pockets, belt loops and button separately from the style.
-- [ ] Tee: chest pocket.
-- [ ] Trousers: joggers with a ribbed or elastic waist.
+- [ ] Stripes and checks.
+- [ ] Hood worn up.
+- [ ] Lapels: fold them from real cloth, as shirt collars now are.
+- [ ] Shirt cuffs with a button.
+- [ ] Two-button blazers could fasten with one.
 
 ## Mannequin
 - [ ] More poses: hands on hips or in pockets, which need the elbow to bend much further.

@@ -10,6 +10,8 @@ import { CATEGORIES, sizesOf, TYPES, typesIn } from './garment/types.js';
 import { addImage, preparedImage } from './images.js';
 
 const $ = (id) => document.getElementById(id);
+// Whether a setting means anything for this piece.
+const applies = (only, item) => Object.entries(only).every(([k, v]) => [v].flat().includes(item[k]));
 const COLOURS = { White: '#f1efe9', Black: '#1d1d1f', Grey: '#8d8f92', Navy: '#26324a', Olive: '#5c5f3e', Rust: '#9c4a2f' };
 const STEPS = { type: 'Type', shape: 'Shape', fabric: 'Fabric', measure: 'Measure', logos: 'Logos', about: 'About' };
 const DRAWN = {
@@ -21,7 +23,17 @@ const DRAWN = {
   lapel: 'M18 7L8 12 4 38l6 1 5-17v21h18V22l5 17 6-1-4-25-10-5-6 14zM18 7l-3 8 3 1 6 6 6-6 3-1-3-8M24 22v21',
   jacket: 'M18 7L8 12 4 38l6 1 5-17v21h18V22l5 17 6-1-4-25-10-5-6 8zM24 15v28M18 29h3M27 29h3',
 };
-const DRAWING = { shorts: 'shorts', coat: 'coat', blazer: 'lapel', suitjacket: 'lapel', leather: 'lapel' };
+Object.assign(DRAWN, {
+  vest: 'M16 6c1 8-1 12-6 15v21h28V21c-5-3-7-7-6-15h-4c0 9-8 9-8 0z',
+  shirt: 'M18 8L8 13 4 38l6 1 5-17v21h18V22l5 17 6-1-4-25-10-5M18 8l6 6 6-6M18 8l-2 6 5 2 3-2 3 2 5-2-2-6M24 14v29',
+  shortshirt: 'M18 8l-13 6 5 10 5-2v20h18V22l5 2 5-10-13-6M18 8l6 6 6-6M18 8l-2 6 5 2 3-2 3 2 5-2-2-6M24 14v28',
+  polo: 'M18 8l-13 6 5 10 5-2v20h18V22l5 2 5-10-13-6M18 8l6 6 6-6M18 8l-2 6 5 2 3-2 3 2 5-2-2-6M24 14v11',
+  hoodie: 'M17 10L8 14 4 38l6 1 5-16v19h18V23l5 16 6-1-4-24-9-4M17 10c-1-5 3-6 7-6s8 1 7 6c-2 4-5 6-7 7-2-1-5-3-7-7zM19 41l2-10h6l2 10',
+  ziphoodie: 'M17 10L8 14 4 38l6 1 5-16v19h18V23l5 16 6-1-4-24-9-4M17 10c-1-5 3-6 7-6s8 1 7 6c-2 4-5 6-7 7-2-1-5-3-7-7zM24 17v25',
+  cargos: 'M15 6h18l3 37h-8l-4-25-4 25h-8zM15 11h18M12 23h6v8h-6M36 23h-6v8h6',
+  joggers: 'M15 6h18l2 32-1 5h-5l-5-25-5 25h-5l-1-5zM15 11h18M14 38h6M34 38h-6M23 11v5M25 11v6',
+});
+const DRAWING = { vest: 'vest', gymvest: 'vest', shortshirt: 'shortshirt', polo: 'polo', hoodie: 'hoodie', ziphoodie: 'ziphoodie', cargos: 'cargos', sweatpants: 'joggers', gymshorts: 'shorts', swimshorts: 'shorts', shorts: 'shorts', coat: 'coat', blazer: 'lapel', suitjacket: 'lapel', leather: 'lapel' };
 
 export function createEditor({ state, fits, ui, painters, closet, dress, swapIn, commit, clearHistory, paint, reshape, say, infoFields, ask, look, go, onStash }) {
   const { slider, chips, fileButton, fold } = ui;
@@ -112,9 +124,10 @@ export function createEditor({ state, fits, ui, painters, closet, dress, swapIn,
 
     // Some choices only read as themselves with the right proportions.
     const neckDefaults = () => {
+      if (g === 'shirt') return;
       if (spec.outer) {
-        const ribbed = item().neck === 'Stand';
-        Object.assign(item(), { rib: ribbed ? 6 : 0, cuffRib: ribbed ? 6 : 0, collar: { Shirt: 5, Lapel: 4.5, Stand: 4 }[item().neck] });
+        const ribbed = ['Stand', 'Hood'].includes(item().neck);
+        Object.assign(item(), { rib: ribbed ? 6 : 0, cuffRib: ribbed ? 6 : 0, collar: { Shirt: 5, Lapel: 4.5, Stand: 4, Hood: 4 }[item().neck] });
         item().cuff = ribbed ? 9.5 : spec.fits[fits[slots[g]]].cuff;
         return;
       }
@@ -127,11 +140,15 @@ export function createEditor({ state, fits, ui, painters, closet, dress, swapIn,
         if (item()[k] === name) return;
         item()[k] = name;
         if (k === 'neck') neckDefaults();
+        // Straps are narrower than a shoulder with a sleeve on it.
+        if (k === 'arms') Object.assign(item(), { shoulder: name === 'None' ? 32 : spec.fits[fits[slots[g]]].shoulder });
         commit();
         paint();
         reshape();
       }, (name) => item()[k] === name, true);
-      step.shape.append(el('h2', { textContent: c.label ?? (k === 'style' ? 'Style' : c.group) }), box2);
+      const head = el('h2', { textContent: c.label ?? (k === 'style' ? 'Style' : c.group) });
+      step.shape.append(head, box2);
+      if (c.only) painters.add(() => { head.hidden = box2.hidden = !applies(c.only, item()); });
     }
 
     // Graphics
@@ -241,7 +258,7 @@ export function createEditor({ state, fits, ui, painters, closet, dress, swapIn,
     for (const [k, m] of Object.entries(spec.measures)) {
       const { row } = slider({ key: `${g}.${k}`, ...m, unit: 'cm', get: () => item()[k], set: (v) => (item()[k] = v), original: () => sizesOf(item().type, fits[slots[g]])[k] ?? spec.start[k], change: () => reshape() });
       // Lapel width, for one, means nothing without lapels.
-      if (m.only) painters.add(() => { row.hidden = Object.entries(m.only).some(([q, v]) => item()[q] !== v); });
+      if (m.only) painters.add(() => { row.hidden = !applies(m.only, item()); });
       if (!folds[m.group]) {
         const d = (folds[m.group] = fold(step.measure, m.group, { open: !Object.keys(folds).length, hint: hints[m.group], group: `measure-${g}` }));
         d.addEventListener('toggle', () => { if (d.open && draft?.kind === g && at === 'measure') look(g, m.group); });

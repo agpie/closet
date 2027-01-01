@@ -74,7 +74,7 @@ export function createCloset({ state, fits, studio, painters, say, figure, ghost
     view.set(null);
     const now = items.get(record.id);
     if (now?.stamp !== stamp) return;
-    await keep('items', { ...now, thumb: await addImage(canvas) });
+    await keep('items', { ...now, thumb: await addImage(canvas), shot: 2 });
     draw();
   };
   // One at a time: they share a mannequin and a camera.
@@ -87,7 +87,7 @@ export function createCloset({ state, fits, studio, painters, say, figure, ghost
     const kind = kindOf(g);
     const spec = readGarment(kind, state[g]);
     const looks = !old || !sameItem(kind, { ...old.spec, name: '' }, { ...spec, name: '' });
-    const record = { id: old?.id ?? newId(), kind, fit: fits[g], spec, info: readInfo(info ?? old?.info), thumb: old?.thumb ?? null, made: old?.made ?? Date.now() };
+    const record = { id: old?.id ?? newId(), kind, fit: fits[g], spec, info: readInfo(info ?? old?.info), thumb: old?.thumb ?? null, shot: old?.shot, made: old?.made ?? Date.now() };
     await keep('items', record);
     onItems({ put: record });
     draw();
@@ -683,7 +683,8 @@ export function createCloset({ state, fits, studio, painters, say, figure, ghost
     touch();
     onItems({ all: [...items.values()] });
     draw();
-    for (const r of items.values()) if (!r.thumb) photograph(r);
+    // Folded jacket collars were redrawn, so those pictures are taken again once.
+    for (const r of items.values()) if (!r.thumb || (r.kind === 'jacket' && r.spec.neck === 'Shirt' && r.shot !== 2)) photograph(r);
     // Forget pictures nothing uses. Undo starts afresh on each visit.
     const live = SLOTS.flatMap((g) => [state[g].photo, ...state[g].art.map((a) => a.img)]);
     tidyImages(new Set([...picturesIn([...items.values()], [...outfits.values()]), ...live.filter(Boolean)]));

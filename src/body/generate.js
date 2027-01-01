@@ -42,7 +42,16 @@ export function generate(params, quality = 'fine', clothes = {}, pieces = null) 
   // Outside in: each layer is pressed under everything that covers it.
   for (let i = made.length - 2; i >= 0; i--)
     for (let j = i + 1; j < made.length; j++) made[i] = made[j].kind === 'bottom' ? tuckInto(made[i], made[j]) : tuckUnder(made[i], made[j]);
-  return { ...last.out, garments: Object.fromEntries(order.map((k, i) => [k, pack(made[i])])) };
+  // Outermost first, as a hood lies over whatever covers the rest of its garment.
+  const done = {};
+  const tops = made.filter((g) => g.kind === 'top');
+  const over = tops.length ? Math.max(...tops.map((g) => g.under.stack.at(-1)[1])) : 0;
+  const outside = [];
+  for (let i = made.length - 1; i >= 0; i--) {
+    done[order[i]] = pack(made[i], { over, outside, covered: outside.length > 0, columns: quality === 'fine' ? 73 : 41 });
+    if (made[i].kind === 'top') outside.push(done[order[i]]);
+  }
+  return { ...last.out, garments: Object.fromEntries(order.map((k) => [k, done[k]])) };
 }
 
 // Shape the body early, while something else settles the clothes.

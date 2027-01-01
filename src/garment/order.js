@@ -1,7 +1,7 @@
 // Places a garment can be worn. The same kind can be worn twice.
-export const SLOTS = ['tee', 'tee2', 'jumper', 'jumper2', 'trousers', 'jacket', 'jacket2'];
+export const SLOTS = ['tee', 'tee2', 'shirt', 'shirt2', 'jumper', 'jumper2', 'trousers', 'jacket', 'jacket2'];
 export const kindOf = (slot) => slot.replace(/\d+$/, '');
-const RANK = { tee: 10, tee2: 11, jumper: 20, jumper2: 21, jacket: 30, jacket2: 31 };
+const RANK = { tee: 10, tee2: 11, shirt: 15, shirt2: 16, jumper: 20, jumper2: 21, jacket: 30, jacket2: 31 };
 export const layerOf = (slot, item) => item?.layer ?? RANK[slot];
 export const groupOf = (slot) => ({ trousers: 'bottom', jacket: 'outer' })[kindOf(slot)] ?? 'top';
 

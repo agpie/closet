@@ -37,7 +37,8 @@ checks that a tape measure round the generated body reads the size you asked for
 | File | Job |
 | --- | --- |
 | `src/garment/specs.js` | What each garment can be: measurements, fits, necklines, fabrics |
-| `src/garment/top.js` | Flat-lay measurements to a tee, jumper or open jacket |
+| `src/garment/top.js` | Flat-lay measurements to a tee, shirt, jumper or jacket |
+| `src/garment/hood.js` | Hoods and folded collars, sewn on once everything has settled |
 | `src/garment/bottom.js` | Flat-lay measurements to trousers |
 | `src/garment/order.js` | What goes under what, including tucking in |
 | `src/garment/layers.js` | Presses layers together, hides covered parts, adds collars, belt loops and buttons |

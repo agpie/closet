@@ -6,18 +6,18 @@ import { kindOf } from './garment/order.js';
 
 // What suits each mood: types by where they go. The first list that your closet
 // can fill is used, so a mood still works before you own everything for it.
-const EASY = ['tshirt', 'longsleeve', 'othertop', 'otherlong'];
+const EASY = ['tshirt', 'longsleeve', 'polo', 'shirt', 'shortshirt', 'vest', 'othertop', 'otherlong', 'othershirt'];
 export const MOODS = {
   Everyday: {
-    base: [EASY.concat('sweatshirt', 'knitwear', 'thermal')],
-    mid: [['sweatshirt', 'knitwear']],
-    outer: [['overshirt', 'jacket', 'bomber', 'leather', 'coat', 'otherouter']],
-    bottom: [['jeans', 'trousers', 'shorts', 'otherlegs']],
+    base: [EASY.concat('sweatshirt', 'hoodie', 'knitwear', 'thermal')],
+    mid: [['sweatshirt', 'hoodie', 'knitwear']],
+    outer: [['overshirt', 'jacket', 'bomber', 'ziphoodie', 'leather', 'coat', 'otherouter']],
+    bottom: [['jeans', 'trousers', 'cargos', 'sweatpants', 'shorts', 'otherlegs']],
     odds: { mid: 0.3, outer: 0.45 },
     tuck: 0.15,
   },
   Smart: {
-    base: [['tshirt', 'longsleeve', 'knitwear']],
+    base: [['dressshirt', 'shirt', 'polo', 'tshirt', 'longsleeve', 'knitwear']],
     mid: [['knitwear']],
     outer: [['blazer', 'suitjacket'], ['coat', 'overshirt', 'leather']],
     bottom: [['suittrousers', 'trousers'], ['jeans', 'otherlegs']],
@@ -25,23 +25,25 @@ export const MOODS = {
     tuck: 0.7,
   },
   Gym: {
-    base: [['gymtop'], ['tshirt', 'thermal']],
-    mid: [['sweatshirt']],
-    outer: [[]],
-    bottom: [['shorts'], ['otherlegs']],
-    odds: { mid: 0.25, outer: 0 },
+    base: [['gymtop', 'gymvest'], ['tshirt', 'vest', 'thermal']],
+    mid: [['sweatshirt', 'hoodie']],
+    outer: [['ziphoodie']],
+    bottom: [['gymshorts', 'sweatpants'], ['shorts'], ['otherlegs']],
+    odds: { mid: 0.2, outer: 0.2 },
     tuck: 0,
   },
   Lounge: {
-    base: [['pyjamatop', 'sweatshirt', 'longsleeve', 'thermal'], ['tshirt', 'knitwear']],
-    mid: [['sweatshirt', 'knitwear']],
-    outer: [[]],
-    bottom: [['shorts', 'otherlegs'], ['jeans', 'trousers']],
-    odds: { mid: 0.2, outer: 0 },
+    base: [['pyjamatop', 'hoodie', 'sweatshirt', 'longsleeve', 'thermal'], ['tshirt', 'knitwear']],
+    mid: [['sweatshirt', 'hoodie', 'knitwear']],
+    outer: [['ziphoodie']],
+    bottom: [['pyjamabottoms', 'sweatpants', 'shorts', 'otherlegs'], ['jeans', 'trousers']],
+    odds: { mid: 0.2, outer: 0.2 },
     tuck: 0,
   },
 };
 const WARM = new Set(['coat', 'thermal', 'knitwear']);
+const BARE = ['shorts', 'gymshorts', 'swimshorts'];
+const COLLARED = new Set(['dressshirt', 'shirt', 'othershirt']);
 
 // ---- Colour ----
 const look = new Map();
@@ -120,7 +122,7 @@ export function shuffle({ clothes, locked = [], mood = 'Everyday', palette = nul
     return [part, lists.find((l) => l.length) ?? []];
   }));
   const has = {
-    top: locked.some((r) => ['tee', 'jumper'].includes(r.kind)),
+    top: locked.some((r) => ['tee', 'shirt', 'jumper'].includes(r.kind)),
     jumper: locked.some((r) => r.kind === 'jumper'),
     outer: locked.some((r) => r.kind === 'jacket'),
     bottom: locked.some((r) => r.kind === 'trousers'),
@@ -148,7 +150,7 @@ export function shuffle({ clothes, locked = [], mood = 'Everyday', palette = nul
     else if (!has.outer && pools.outer.length && rand() < rules.odds.outer) pick.outer = any(pools.outer);
     // Two jumpers, or a jumper under itself, is too much.
     if (pick.mid && pick.base?.kind === 'jumper') {
-      const thin = pools.base.filter((r) => r.kind === 'tee');
+      const thin = pools.base.filter((r) => r.kind !== 'jumper');
       if (pick.base === star || !thin.length) {
         if (pick.mid === star) pick.base = thin[0] ?? pick.mid;
         delete pick.mid;
@@ -171,7 +173,9 @@ export function shuffle({ clothes, locked = [], mood = 'Everyday', palette = nul
       let score = palette ? follows(hexes, palette) * 3 + harmony(hexes) * 0.15 : harmony(hexes);
       const types = all.map(typeOf);
       // Dressed for one kind of weather.
-      if (types.includes('shorts')) score -= types.filter((t) => WARM.has(t)).length * 0.8;
+      if (types.some((t) => BARE.includes(t))) score -= types.filter((t) => WARM.has(t)).length * 0.8;
+      // Something with a collar under a blazer or suit.
+      if (types.some((t) => ['blazer', 'suitjacket'].includes(t)) && types.some((t) => COLLARED.has(t))) score += 0.3;
       // A suit belongs together.
       const suit = all.filter((r) => ['suitjacket', 'suittrousers'].includes(typeOf(r)));
       if (suit.length === 2) score += closeness(suit[0].spec.colour, suit[1].spec.colour) > 0.9 ? 0.8 : -0.4;
@@ -194,7 +198,7 @@ export function shuffle({ clothes, locked = [], mood = 'Everyday', palette = nul
 export function places(picks, taken = []) {
   const used = new Set(taken);
   const out = {};
-  const slots = { tee: ['tee', 'tee2'], jumper: ['jumper', 'jumper2'], trousers: ['trousers'], jacket: ['jacket', 'jacket2'] };
+  const slots = { tee: ['tee', 'tee2'], shirt: ['shirt', 'shirt2'], jumper: ['jumper', 'jumper2'], trousers: ['trousers'], jacket: ['jacket', 'jacket2'] };
   for (const r of picks) {
     const slot = slots[r.kind].find((s) => !used.has(s));
     if (!slot || kindOf(slot) !== r.kind) continue;
