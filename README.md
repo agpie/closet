@@ -62,6 +62,7 @@ checks that a tape measure round the generated body reads the size you asked for
 | `src/garment/types.js` | Types of clothing, their categories and starting shapes |
 | `src/garment/item.js` | One garment's settings, name, price and wears |
 | `src/shuffle.js` | Chooses outfits: moods, locks, which colours go together |
+| `src/lookbook.js` | Outfits you like, and their studio pictures |
 | `src/palettes.js` | The palette designer |
 | `src/colours.js` | Names colours, for naming and filtering |
 | `src/db.js` | Storage in this browser |

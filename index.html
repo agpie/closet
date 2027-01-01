@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Closet</title>
-<meta name="claude:search" content="A 3D wardrobe in a photo studio: a mannequin stands beside a clothes rail hung with your own clothes. Open the rail to browse, filter and edit your closet, log price and wears, or make new clothes step by step from flat-lay measurements, fabric, colour and logos. Click the mannequin to build and save outfits, set its body measurements, and take studio pictures.">
+<meta name="claude:search" content="A 3D wardrobe in a photo studio: a mannequin stands beside a clothes rail hung with your own clothes. Open the rail to browse, filter and edit your closet, log price and wears, or make new clothes step by step from flat-lay measurements, fabric, colour and logos. Click the mannequin to build outfits, shuffle new ones by mood or colour palette, keep the ones you like in a lookbook, set its body measurements, and take studio pictures.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="src/style.css">
@@ -67,7 +67,7 @@
         <div class="bar">
           <div class="big" role="group" aria-label="Show">
             <button type="button" id="show-clothes" aria-pressed="true">Clothes</button>
-            <button type="button" id="show-outfits" aria-pressed="false">Outfits</button>
+            <button type="button" id="show-outfits" aria-pressed="false">Lookbook</button>
             <button type="button" id="show-colours" aria-pressed="false">Palettes</button>
           </div>
           <div id="filters">
@@ -82,7 +82,8 @@
           <ul class="shelf" id="shelf"></ul>
         </div>
         <div id="outfits" hidden>
-          <p class="blank" id="nooutfits" hidden>No outfits yet. Click the mannequin to put one together, then save it.</p>
+          <p class="blank" id="nooutfits" hidden>Your lookbook is empty. When the mannequin is wearing something you like, press the heart and it lands here.</p>
+          <div id="spread" hidden></div>
           <ul class="shelf looks" id="looks"></ul>
         </div>
         <div id="colours" hidden>
@@ -101,16 +102,15 @@
       <div id="shuffler">
         <div id="moods" class="tabsrow" role="group" aria-label="Mood"></div>
         <div id="schemes" role="group" aria-label="Palette"></div>
-        <button type="button" id="shuffle" class="go" title="Or press S">Shuffle</button>
+        <div class="deal">
+          <button type="button" id="shuffle" class="go" title="Or press S">Shuffle</button>
+          <button type="button" id="like" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.300C5.5 15.6 3 12.3 3 8.8 3 6.1 5 4.2 7.5 4.200c1.8 0 3.5 1 4.5 2.8 1-1.8 2.7-2.8 4.5-2.800C19 4.2 21 6.1 21 8.800c0 3.5-2.5 6.8-9 11.500z"/></svg></button>
+        </div>
         <p class="note" id="shufflenote" role="status"></p>
       </div>
       <ol id="worn"></ol>
       <p class="blank" id="bare" hidden>The mannequin isn’t wearing anything. Pick something from your closet below.</p>
-      <div class="keep" id="keepoutfit">
-        <input type="text" id="outfitname" maxlength="60" aria-label="Outfit name">
-        <button type="button" id="saveoutfit" class="go">Save outfit</button>
-        <button type="button" id="woreoutfit">Wore it today</button>
-      </div>
+      <button type="button" id="woreoutfit" class="plainbox">Wore it today</button>
       <h2>Add from your closet</h2>
       <div id="racks" class="tabsrow" role="group" aria-label="Type"></div>
       <ul class="shelf small" id="rack"></ul>

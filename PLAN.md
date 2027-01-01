@@ -4,7 +4,7 @@ Everything is modelled in code from a few blanks. Nothing needs a photo.
 
 1. [x] Foundations: garments settle side by side, two of a kind, types and categories
 2. [x] Shuffle: lock pieces, pick a mood, undo. Colours go together, and it can follow a palette you design. It never favours rarely worn clothes, so wear counts stay honest
-3. [ ] Lookbook: "Wore it today" also saves a studio picture, the date and a note
+3. [x] Lookbook: outfits you like, each with a studio picture. No dates, events or notes
 4. [ ] Natural poses
 5. [ ] Everyday tops and bottoms: hoods, polo and shirt fronts, sleeveless, elastic waists and cuffs, cargo pockets
 6. [ ] Shoes, kept on the shelf of the rail
