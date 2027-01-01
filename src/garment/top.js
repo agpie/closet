@@ -340,7 +340,7 @@ export function makeTop(tee, b, cloth, quality, under = null, tuck = null) {
     edge.push(y - hemY, s > -4 ? l[1] - end : 99, neckCut(x, y, z), s);
     trimUv.push(Math.atan2(x, z - ridge) * halfNeck, y > armpit && Math.abs(x) < seamX + 3 && y > neckY - 11 * u && tee.neck !== 'Roll' ? z - ridge : 99, y < armpit + 2 ? (Math.abs(Math.atan2(Math.abs(x), z - cz)) - Math.PI / 2) * ring : 99, s > 0 ? 99 : frontCut(x, y, z));
   }
-  let attrs = [
+  const attrs = [
     { size: 2, data: flat, period: C },
     { size: 2, data: tubeUv, period: 2 * Math.PI * sr },
     { size: 4, data: edge },
@@ -349,7 +349,6 @@ export function makeTop(tee, b, cloth, quality, under = null, tuck = null) {
 
   if (jacket && tee.neck !== 'Stand') attrs.push({ size: 2, data: flaps(rest, tee, { neckCut, frontCut, gapeAt, breakY, ridge, gorge: mark.shoulder - 5.5 * u }) });
 
-  if (fine) ({ mesh: m, attrs } = subdivide(m, attrs));
 
   // Smoothing can pull cloth inwards: make sure nothing touches the skin.
   const dir = [0, 0, 0];

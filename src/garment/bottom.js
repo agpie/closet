@@ -179,8 +179,7 @@ export function makeBottom(t, b, cloth, quality, under = null) {
     edge.push(y - hemY, y - hemY, topAt(z) - y, lerp(l.cz, cz, hip) - z);
     trims.push(Math.atan2(x, z - cz) * ring, y > crotch - 2 ? x : 99, 99, 99);
   }
-  let attrs = [{ size: 2, data: front }, { size: 2, data: back }, { size: 4, data: edge }, { size: 4, data: trims, period: TAU * ring }];
-  if (fine) ({ mesh: m, attrs } = subdivide(m, attrs));
+  const attrs = [{ size: 2, data: front }, { size: 2, data: back }, { size: 4, data: edge }, { size: 4, data: trims, period: TAU * ring }];
 
   const dir = [0, 0, 0];
   const E = attrs[2].data;
