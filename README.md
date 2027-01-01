@@ -59,6 +59,7 @@ checks that a tape measure round the generated body reads the size you asked for
 | `src/editor.js` | Making and changing clothes, step by step |
 | `src/reference.js` | The photo beside the model: pick a colour, cut out a logo |
 | `src/closet.js` | Saved clothes and outfits, each item's details page, thumbnails, backups |
+| `src/garment/types.js` | Types of clothing, their categories and starting shapes |
 | `src/garment/item.js` | One garment's settings, name, price and wears |
 | `src/colours.js` | Names colours, for naming and filtering |
 | `src/db.js` | Storage in this browser |

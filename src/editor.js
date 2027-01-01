@@ -3,8 +3,10 @@
 import { button, cm, el, same } from './controls.js';
 import { FABRICS } from './garment/fabrics.js';
 import { FINISHES, GRAPHIC, MOST, newGraphic, PLACES } from './garment/graphics.js';
-import { describe, infoForCopy, readGarment, readInfo, sameItem, surfaceRange, usual, usualFit } from './garment/item.js';
+import { describe, freshGarment, infoForCopy, readGarment, readInfo, sameItem, surfaceRange, usual } from './garment/item.js';
+import { kindOf, SLOTS } from './garment/order.js';
 import { GARMENTS } from './garment/specs.js';
+import { CATEGORIES, sizesOf, TYPES, typesIn } from './garment/types.js';
 import { addImage, preparedImage } from './images.js';
 
 const $ = (id) => document.getElementById(id);
@@ -14,24 +16,31 @@ const DRAWN = {
   tee: 'M17 8l-12 6 5 10 5-2v20h18V22l5 2 5-10-12-6c-2 4-12 4-14 0z',
   jumper: 'M17 8L8 13 4 38l6 1 5-17v20h18V22l5 17 6-1-4-25-9-5c-2 4-12 4-14 0zM15 38h18',
   trousers: 'M15 6h18l3 37h-8l-4-25-4 25h-8zM15 11h18',
+  shorts: 'M13 10h22l4 24H27l-3-14-3 14H9zM13 15h22',
+  coat: 'M18 5l-9 4-4 24 6 1 4-14v25h18V20l4 14 6-1-4-24-9-4-6 9zM24 14v31M18 27h3M27 27h3',
+  lapel: 'M18 7L8 12 4 38l6 1 5-17v21h18V22l5 17 6-1-4-25-10-5-6 14zM18 7l-3 8 3 1 6 6 6-6 3-1-3-8M24 22v21',
   jacket: 'M18 7L8 12 4 38l6 1 5-17v21h18V22l5 17 6-1-4-25-10-5-6 8zM24 15v28M18 29h3M27 29h3',
 };
+const DRAWING = { shorts: 'shorts', coat: 'coat', blazer: 'lapel', suitjacket: 'lapel', leather: 'lapel' };
 
-export function createEditor({ names, state, fits, ui, painters, closet, dress, swapIn, commit, clearHistory, paint, reshape, say, infoFields, ask, look, go, onStash }) {
+export function createEditor({ state, fits, ui, painters, closet, dress, swapIn, commit, clearHistory, paint, reshape, say, infoFields, ask, look, go, onStash }) {
   const { slider, chips, fileButton, fold } = ui;
+  const kinds = Object.keys(GARMENTS);
+  // Which worn piece each form is editing.
+  const slots = Object.fromEntries(kinds.map((g) => [g, g]));
   const buildSurface = {};
   const buildArt = {};
   const fitNotes = {};
   const addTo = {};
   const forms = {};
-  let draft = null; // { kind, id, info, was, finish }
+  let draft = null; // { kind, type, id, info, was, finish }
   let at = 'type';
   let stash = null;
 
   const makeForm = (g) => {
     const spec = GARMENTS[g];
-    const item = () => state[g];
-    const redress = () => dress(g);
+    const item = () => state[slots[g]];
+    const redress = () => dress(slots[g]);
     const step = Object.fromEntries(['shape', 'fabric', 'measure', 'logos'].map((s) => [s, el('div', { id: `${s}-${g}`, hidden: true })]));
     forms[g] = step;
     $('forms').append(...Object.values(step));
@@ -86,13 +95,13 @@ export function createEditor({ names, state, fits, ui, painters, closet, dress, 
     };
 
     // Fit
-    const matches = (name) => Object.entries(spec.fits[name]).every(([k, v]) => item()[k] === v);
+    const matches = (name) => Object.entries(sizesOf(item().type, name)).every(([k, v]) => item()[k] === v);
     fitNotes[g] = el('p', { className: 'note' });
     step.shape.append(
       el('h2', { textContent: 'Fit' }),
       chips(same(Object.keys(spec.fits)), (name) => {
-        fits[g] = name;
-        Object.assign(item(), spec.fits[name]);
+        fits[slots[g]] = name;
+        Object.assign(item(), sizesOf(item().type, name));
         if (spec.measures.neckDrop && item().neck !== 'Crew') neckDefaults();
         commit();
         paint();
@@ -106,10 +115,10 @@ export function createEditor({ names, state, fits, ui, painters, closet, dress, 
       if (spec.outer) {
         const ribbed = item().neck === 'Stand';
         Object.assign(item(), { rib: ribbed ? 6 : 0, cuffRib: ribbed ? 6 : 0, collar: { Shirt: 5, Lapel: 4.5, Stand: 4 }[item().neck] });
-        item().cuff = ribbed ? 9.5 : spec.fits[fits[g]].cuff;
+        item().cuff = ribbed ? 9.5 : spec.fits[fits[slots[g]]].cuff;
         return;
       }
-      const f = spec.fits[fits[g]];
+      const f = spec.fits[fits[slots[g]]];
       item().neckDrop = item().neck === 'V' ? Math.max(f.neckDrop, 15) : f.neckDrop;
       item().collar = item().neck === 'Roll' ? 7 : f.collar;
     };
@@ -230,7 +239,7 @@ export function createEditor({ names, state, fits, ui, painters, closet, dress, 
     };
     const folds = {};
     for (const [k, m] of Object.entries(spec.measures)) {
-      const { row } = slider({ key: `${g}.${k}`, ...m, unit: 'cm', get: () => item()[k], set: (v) => (item()[k] = v), original: () => spec.fits[fits[g]][k] ?? spec.start[k], change: () => reshape() });
+      const { row } = slider({ key: `${g}.${k}`, ...m, unit: 'cm', get: () => item()[k], set: (v) => (item()[k] = v), original: () => sizesOf(item().type, fits[slots[g]])[k] ?? spec.start[k], change: () => reshape() });
       // Lapel width, for one, means nothing without lapels.
       if (m.only) painters.add(() => { row.hidden = Object.entries(m.only).some(([q, v]) => item()[q] !== v); });
       if (!folds[m.group]) {
@@ -240,8 +249,8 @@ export function createEditor({ names, state, fits, ui, painters, closet, dress, 
       folds[m.group].append(row);
     }
   };
-  names.forEach(makeForm);
-  names.forEach((g) => { buildSurface[g](); buildArt[g](); });
+  kinds.forEach(makeForm);
+  kinds.forEach((g) => { buildSurface[g](); buildArt[g](); });
 
   // ---- Steps ----
   const list = () => Object.keys(STEPS).filter((s) => s !== 'type' || !draft?.id);
@@ -252,41 +261,61 @@ export function createEditor({ names, state, fits, ui, painters, closet, dress, 
   const extra = button('Save as new', () => save(true));
   foot.append(back, el('span', { className: 'gap' }), extra, next, store);
 
-  const choose = (g) => {
-    if (draft.kind !== g) {
-      if (draft.kind) swapIn(draft.kind, { ...stash.state[draft.kind], worn: false });
-      draft.kind = g;
-      fits[g] = usualFit(g);
-      swapIn(g, { ...readGarment(g, null), worn: true, tucked: false, item: null });
+  const choose = (type) => {
+    const g = TYPES[type].kind;
+    if (draft.type !== type) {
+      if (draft.kind && draft.kind !== g) state[draft.kind] = { ...state[draft.kind], worn: false };
+      Object.assign(draft, { kind: g, type });
+      slots[g] = g;
+      const { fit, spec } = freshGarment(type);
+      fits[g] = fit;
+      swapIn(g, { ...spec, worn: true, tucked: false, item: null });
       commit();
       clearHistory();
       reshape();
     }
     show('shape');
   };
-  for (const g of names) {
-    const b = button('', () => choose(g));
-    b.innerHTML = `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="${DRAWN[g]}"/></svg>`;
-    b.append(el('span', { textContent: GARMENTS[g].label }));
-    painters.add(() => b.setAttribute('aria-pressed', draft?.kind === g));
-    $('step-type').append(b);
+  for (const c of CATEGORIES) {
+    const row = el('div', { className: 'typerow' });
+    for (const type of typesIn(c)) {
+      const t = TYPES[type];
+      const b = button('', () => choose(type));
+      b.innerHTML = `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="${DRAWN[DRAWING[type] ?? t.kind]}"/></svg>`;
+      b.append(el('span', { textContent: t.label }));
+      painters.add(() => b.setAttribute('aria-pressed', draft?.type === type && !draft?.id));
+      row.append(b);
+    }
+    $('step-type').append(el('h2', { textContent: c }), row);
   }
 
   // About: the name, and what you know about the real thing.
   const name = el('input', { type: 'text', id: 'piece-name', maxLength: 60 });
-  name.addEventListener('input', () => { state[draft.kind].name = name.value; paint(); });
+  name.addEventListener('input', () => { state[slots[draft.kind]].name = name.value; paint(); });
   name.addEventListener('change', commit);
   const about = $('step-about');
   const drawAbout = () => {
     const { fields, each } = infoFields(() => draft.info, (change) => { draft.info = change(draft.info); paint(); }, 'new');
-    about.replaceChildren(el('div', { className: 'field' }, el('label', { htmlFor: name.id, textContent: 'Name' }), name), fields, each);
+    // A piece can be filed as anything made from the same blank.
+    const filed = el('select', { id: 'piece-type' });
+    for (const c of CATEGORIES) {
+      const same = typesIn(c).filter((t) => TYPES[t].kind === draft.kind);
+      if (same.length) filed.append(el('optgroup', { label: c }, ...same.map((t) => el('option', { value: t, textContent: TYPES[t].label }))));
+    }
+    filed.value = state[slots[draft.kind]].type;
+    filed.addEventListener('change', () => { state[slots[draft.kind]].type = filed.value; commit(); paint(); });
+    about.replaceChildren(
+      el('div', { className: 'field' }, el('label', { htmlFor: name.id, textContent: 'Name' }), name),
+      el('div', { className: 'field' }, el('label', { htmlFor: filed.id, textContent: 'File under' }), filed),
+      fields, each
+    );
   };
 
   const dirty = () => {
     if (!draft?.kind) return false;
     if (!draft.id) return true;
     const r = closet.item(draft.id);
-    return !r || !sameItem(draft.kind, r.spec, state[draft.kind]) || r.fit !== fits[draft.kind] || JSON.stringify(readInfo(r.info)) !== JSON.stringify(draft.info);
+    return !r || !sameItem(draft.kind, r.spec, state[slots[draft.kind]]) || r.fit !== fits[slots[draft.kind]] || JSON.stringify(readInfo(r.info)) !== JSON.stringify(draft.info);
   };
   const steps = $('steps');
   for (const [s, label] of Object.entries(STEPS)) {
@@ -311,8 +340,9 @@ export function createEditor({ names, state, fits, ui, painters, closet, dress, 
     extra.hidden = !draft.id || !dirty();
     next.className = draft.id ? '' : 'go';
     if (draft.kind) {
-      name.placeholder = describe(draft.kind, state[draft.kind]);
-      if (document.activeElement !== name) name.value = state[draft.kind].name;
+      const now = state[slots[draft.kind]];
+      name.placeholder = describe(now);
+      if (document.activeElement !== name) name.value = now.name;
     }
   });
   function show(s) {
@@ -323,7 +353,7 @@ export function createEditor({ names, state, fits, ui, painters, closet, dress, 
     for (const [k, parts] of Object.entries(forms)) for (const [q, box] of Object.entries(parts)) box.hidden = k !== g || q !== s;
     if (s === 'about') drawAbout();
     const open = s === 'measure' && forms[g].measure.querySelector('details[open] span')?.textContent;
-    look(g, open || (s === 'logos' && state[g].art.at(-1)?.place) || null);
+    look(g, open || (s === 'logos' && state[slots[g]].art.at(-1)?.place) || null);
     $('panel-editor').scrollTop = 0;
     paint();
   }
@@ -331,16 +361,18 @@ export function createEditor({ names, state, fits, ui, painters, closet, dress, 
   // ---- Coming and going ----
   // `finish(record)` decides where to go next; record is null if nothing was saved.
   const open = ({ id = null, finish }) => {
-    stash = { state: Object.fromEntries(names.map((g) => [g, state[g]])), fits: { ...fits } };
+    stash = { state: Object.fromEntries(SLOTS.map((g) => [g, state[g]])), fits: { ...fits } };
     onStash(stash);
     const r = id && closet.item(id);
-    draft = { kind: r?.kind ?? null, id: r ? id : null, info: readInfo(r?.info), finish };
-    const worn = r && state[r.kind].worn && state[r.kind].item === id;
+    const at = r && SLOTS.find((g) => state[g].worn && state[g].item === id);
+    draft = { kind: r?.kind ?? null, type: r?.spec.type ?? null, id: r ? id : null, info: readInfo(r?.info), finish };
     // Changing something you're wearing keeps the rest of the outfit in view.
-    if (!worn) for (const g of names) state[g] = { ...state[g], worn: false };
+    if (!at) for (const g of SLOTS) state[g] = { ...state[g], worn: false };
     if (r) {
-      fits[r.kind] = r.fit;
-      swapIn(r.kind, { ...readGarment(r.kind, r.spec), worn: true, tucked: worn && state[r.kind].tucked, item: id });
+      const g = (slots[r.kind] = at ?? r.kind);
+      const { tucked, layer } = state[g];
+      fits[g] = r.fit;
+      swapIn(g, { ...readGarment(r.kind, r.spec), worn: true, item: id, tucked: !!at && tucked, ...(at && layer !== undefined && { layer }) });
     }
     clearHistory();
     $('piecetabs').replaceChildren(...(r ? [closet.pageTabs('edit', async () => {
@@ -354,13 +386,13 @@ export function createEditor({ names, state, fits, ui, painters, closet, dress, 
   };
   const close = (record, asNew) => {
     const { finish, id } = draft;
-    for (const g of names) {
+    for (const g of SLOTS) {
       const was = stash.state[g];
       fits[g] = stash.fits[g];
       // The outfit picks up changes to a piece it includes.
       if (record && !asNew && was.item === id && was.item) {
         fits[g] = record.fit;
-        swapIn(g, { ...readGarment(g, record.spec), worn: was.worn, tucked: was.tucked, item: id });
+        swapIn(g, { ...was, ...readGarment(record.kind, record.spec) });
       } else swapIn(g, was);
     }
     draft = null;
@@ -375,7 +407,7 @@ export function createEditor({ names, state, fits, ui, painters, closet, dress, 
     store.disabled = true;
     const g = draft.kind;
     const info = asNew ? infoForCopy(draft.info) : draft.info;
-    const record = await closet.saveItem(g, { id: asNew ? null : draft.id, info });
+    const record = await closet.saveItem(slots[g], { id: asNew ? null : draft.id, info });
     close(record, asNew);
     say(`${closet.nameOf(record)} is in your closet.`);
   };
@@ -391,13 +423,18 @@ export function createEditor({ names, state, fits, ui, painters, closet, dress, 
   return {
     open,
     leave,
-    buildAll: (g) => { buildSurface[g](); buildArt[g](); },
+    buildAll(slot) {
+      const g = kindOf(slot);
+      if (slots[g] !== slot) return;
+      buildSurface[g]();
+      buildArt[g]();
+    },
     fitNotes,
-    get kind() { return draft?.kind ?? null; },
+    get slot() { return draft?.kind ? slots[draft.kind] : null; },
     get id() { return draft?.id ?? null; },
     get step() { return at; },
-    addLogo(g, img) {
-      addTo[g](img, { cut: 0.2 });
+    addLogo(slot, img) {
+      addTo[kindOf(slot)](img, { cut: 0.2 });
       show('logos');
     },
   };

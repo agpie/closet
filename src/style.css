@@ -159,6 +159,7 @@ body:not([data-view="home"]) .tag:not(.on) { visibility: hidden; }
 .big button { border: 0; background: none; padding: 0; min-height: 44px; font-size: 20px; font-weight: 600; letter-spacing: -.015em; color: #4a483f; }
 .big button:hover { color: var(--ink); }
 .big button[aria-pressed="true"] { color: var(--ink); box-shadow: inset 0 -5px 0 var(--tape); }
+#subkinds:not([hidden]) { flex-basis: 100%; }
 #filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
 #kinds, .tabsrow { display: flex; flex-wrap: wrap; gap: 4px; }
 :is(#kinds, .tabsrow) button { min-height: 38px; padding: 0 12px; border: 1px solid transparent; background: none; border-radius: 4px; font-weight: 500; }
@@ -218,8 +219,8 @@ body:not([data-view="home"]) .tag:not(.on) { visibility: hidden; }
 .wears button:hover, .wears button[aria-pressed="true"] { background: var(--tape); }
 .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 12px; margin-top: 18px; }
 .field label { display: block; margin-bottom: 4px; font-size: 15px; color: #3b3932; }
-.field input, #keepoutfit input { width: 100%; height: 44px; padding: 0 12px; border: 1px solid #c9c6ba; border-radius: 4px; background: #fff; }
-:is(.field, .wears, #keepoutfit) input:is(:hover, :focus) { border-color: var(--ink); }
+.field :is(input, select), #keepoutfit input { width: 100%; height: 44px; padding: 0 12px; border: 1px solid #c9c6ba; border-radius: 4px; background: #fff; }
+:is(.field, .wears, #keepoutfit) :is(input, select):is(:hover, :focus) { border-color: var(--ink); }
 .each { margin: 14px 0 0; }
 dl { margin: 0; }
 dl div { display: flex; justify-content: space-between; gap: 16px; padding: 7px 0; border-bottom: 1px solid rgb(0 0 0 / .12); }
@@ -229,6 +230,11 @@ dd i { display: inline-block; width: 14px; height: 14px; margin-right: 7px; bord
 
 /* Outfit */
 #worn li { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 16px; align-items: center; padding: 8px 0; border-radius: 4px; }
+#worn li:has(.order) { grid-template-columns: 84px minmax(0, 1fr) auto; }
+.order { display: grid; }
+.order button { width: 40px; height: 36px; border: 0; border-radius: 4px; background: none; font-size: 18px; }
+.order button:hover:enabled { background: var(--tape); }
+.order button:disabled { opacity: .3; cursor: default; }
 #worn canvas { width: 84px; height: 84px; border-radius: 4px; background: rgb(255 255 255 / .55); }
 #worn b { display: block; font-weight: 600; line-height: 1.25; }
 #worn small { font-size: 15px; color: #3b3932; }
@@ -241,11 +247,12 @@ dd i { display: inline-block; width: 14px; height: 14px; margin-right: 7px; bord
 #steps button:hover:enabled { color: var(--ink); }
 #steps button:disabled { color: #6c6a60; cursor: default; }
 #steps button[aria-current] { color: var(--ink); box-shadow: inset 0 -5px 0 var(--tape); }
-.types { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
-.types button { display: grid; justify-items: center; gap: 8px; padding: 24px 12px 18px; border: 1px solid transparent; border-radius: 4px; background: rgb(255 255 255 / .55); font-size: 18px; font-weight: 600; }
+.typerow { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
+#panel .types h2 { margin-top: 20px; }
+.types button { display: grid; justify-items: center; gap: 4px; align-content: start; padding: 12px 6px 12px; border: 1px solid transparent; border-radius: 4px; background: rgb(255 255 255 / .55); font-size: 15px; line-height: 1.2; font-weight: 600; text-align: center; }
 .types button:hover { border-color: var(--ink); background: #fff; }
 .types button[aria-pressed="true"] { border-color: var(--ink); }
-.types svg { width: 96px; height: 96px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; stroke-linecap: round; }
+.types svg { width: 60px; height: 60px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; stroke-linecap: round; }
 #foot { display: flex; align-items: center; gap: 8px; padding: 14px 28px; border-top: 1px solid rgb(0 0 0 / .12); }
 body:not([data-view="editor"]) #foot { display: none; }
 #foot .gap { margin-right: auto; }

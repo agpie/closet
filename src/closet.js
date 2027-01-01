@@ -4,8 +4,9 @@ import { button, el } from './controls.js';
 import { db, newId } from './db.js';
 import { saveFile } from './files.js';
 import { costPerWear, describe, infoForCopy, readGarment, readInfo, sameItem, setWears, usualFit, wears, wornOnDay } from './garment/item.js';
-import { layerOrder } from './garment/order.js';
+import { groupOf, kindOf, layerOf, layerOrder, SLOTS } from './garment/order.js';
 import { GARMENTS } from './garment/specs.js';
+import { CATEGORIES, TYPES } from './garment/types.js';
 import { addImage, getImage, imageFromText, imageToText, tidyImages } from './images.js';
 
 const cash = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' });
@@ -13,15 +14,16 @@ const dayOf = (d) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((v) =>
 const today = () => dayOf(new Date());
 const longDay = (day) => new Date(`${day}T12:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 const cm = (v) => `${Math.round(v * 10) / 10} cm`;
-const PLURAL = { tee: 'Tees', jumper: 'Jumpers', trousers: 'Trousers', jacket: 'Jackets' };
+const plural = (label) => (/s$/.test(label) ? label : `${label}s`);
 // Every thumbnail is taken on the same mannequin, so the shelf looks consistent.
 const FORM = { type: 0, height: 178, shoulder: 45, slope: 3.5, neck: 38, chest: 98, chestDrop: 20, chestDepth: 1.5, waist: 82, hip: 97, arm: 61, inseam: 81, thigh: 56 };
 
-export function createCloset({ names, state, fits, studio, painters, say, figure, ghost, make, wear, touch, setBody, edit, visit, onItems }) {
+export function createCloset({ state, fits, studio, painters, say, figure, ghost, make, wear, touch, setBody, edit, visit, onItems }) {
   const items = new Map();
   const outfits = new Map();
   let ready = false;
-  let kind = 'all';
+  let category = null;
+  let type = null;
   let colour = null;
   const $ = (id) => document.getElementById(id);
 
@@ -41,7 +43,7 @@ export function createCloset({ names, state, fits, studio, painters, say, figure
   const recordOf = (g) => items.get(state[g].item);
   const changed = (g) => {
     const r = recordOf(g);
-    return !r || !sameItem(g, r.spec, state[g]) || r.fit !== fits[g];
+    return !r || !sameItem(r.kind, r.spec, state[g]) || r.fit !== fits[g];
   };
 
   // ---- Thumbnails ----
@@ -79,16 +81,17 @@ export function createCloset({ names, state, fits, studio, painters, say, figure
   // ---- Saving clothes ----
   const saveItem = async (g, { id = null, info = null } = {}) => {
     const old = items.get(id);
-    const spec = readGarment(g, state[g]);
-    const looks = !old || !sameItem(g, { ...old.spec, name: '' }, { ...spec, name: '' });
-    const record = { id: old?.id ?? newId(), kind: g, fit: fits[g], spec, info: readInfo(info ?? old?.info), thumb: old?.thumb ?? null, made: old?.made ?? Date.now() };
+    const kind = kindOf(g);
+    const spec = readGarment(kind, state[g]);
+    const looks = !old || !sameItem(kind, { ...old.spec, name: '' }, { ...spec, name: '' });
+    const record = { id: old?.id ?? newId(), kind, fit: fits[g], spec, info: readInfo(info ?? old?.info), thumb: old?.thumb ?? null, made: old?.made ?? Date.now() };
     await keep('items', record);
     onItems({ put: record });
     draw();
     if (looks || !record.thumb) photograph(record);
     return record;
   };
-  const nameOf = (r) => r.spec.name || describe(r.kind, r.spec);
+  const nameOf = (r) => r.spec.name || describe(r.spec);
 
   // Ask a question with a few answers; resolves to the one chosen, or null.
   const ask = (text, answers) =>
@@ -112,11 +115,31 @@ export function createCloset({ names, state, fits, studio, painters, say, figure
   // ---- Shelves ----
   const shelf = $('shelf');
   const looksList = $('looks');
-  const isWorn = (r) => state[r.kind].worn && state[r.kind].item === r.id;
-  const putOn = (r) => {
-    const g = r.kind;
-    if (isWorn(r)) return wear({ [g]: null });
-    wear({ [g]: { fit: r.fit, item: { ...readGarment(g, r.spec), worn: true, tucked: state[g].tucked, item: r.id } } });
+  const slotOf = (r) => SLOTS.find((g) => state[g].worn && state[g].item === r.id);
+  const isWorn = (r) => !!slotOf(r);
+  const wornNow = () => layerOrder(Object.fromEntries(SLOTS.filter((g) => state[g].worn).map((g) => [g, state[g]]))).order;
+  // Takes the place of the same kind of thing, or goes on top of it.
+  const putOn = (r, over = false) => {
+    const mine = slotOf(r);
+    if (mine) return wear({ [mine]: null });
+    const same = SLOTS.filter((g) => kindOf(g) === r.kind);
+    const on = wornNow().filter((g) => same.includes(g));
+    const free = same.find((g) => !state[g].worn);
+    const to = on.length && (!over || !free) ? on.at(-1) : free;
+    const item = { ...readGarment(r.kind, r.spec), worn: true, tucked: false, item: r.id };
+    if (on.length && to !== free) Object.assign(item, { tucked: state[to].tucked, ...(state[to].layer !== undefined && { layer: state[to].layer }) });
+    else if (on.length) item.layer = Math.max(...on.map((g) => layerOf(g, state[g]))) + 1;
+    wear({ [to]: { fit: r.fit, item } });
+  };
+  // Swap a worn piece with its neighbour: over = 1 moves it outwards.
+  const shift = (g, over) => {
+    const stack = wornNow().filter((k) => groupOf(k) === groupOf(g));
+    const other = stack[stack.indexOf(g) + over];
+    if (!other) return;
+    const [a, b] = [layerOf(g, state[g]), layerOf(other, state[other])];
+    state[g].layer = b;
+    state[other].layer = a;
+    wear({});
   };
   const thumb = (id, alt) => {
     const c = el('canvas', { width: 8, height: 8 });
@@ -156,7 +179,7 @@ export function createCloset({ names, state, fits, studio, painters, say, figure
     const used = outfitsWith(r.id).length;
     const sure = await ask(`Delete ${nameOf(r)}?${used ? ` It will also come out of ${used} ${used === 1 ? 'outfit' : 'outfits'}.` : ''} This can't be undone.`, ['Delete']);
     if (!sure) return;
-    if (isWorn(r)) wear({ [r.kind]: null });
+    if (isWorn(r)) wear({ [slotOf(r)]: null });
     await forget('items', r.id);
     onItems({ drop: r.id });
     for (const o of outfits.values()) {
@@ -250,6 +273,7 @@ export function createCloset({ names, state, fits, studio, painters, say, figure
       money();
       on.textContent = isWorn(now) ? 'Take off' : 'Put on';
       looks.replaceChildren(
+        row('Type', `${TYPES[now.spec.type].label}, ${TYPES[now.spec.type].category.toLowerCase()}`),
         row('Fabric', now.spec.fabric),
         row('Colour', el('i', { style: `background:${now.spec.colour}` }), nameColour(now.spec.colour).name),
         row('Fit', now.fit),
@@ -295,11 +319,15 @@ export function createCloset({ names, state, fits, studio, painters, say, figure
   painters.add(() => page?.update());
 
   // ---- Outfits ----
-  const matches = (o) => names.every((g) => (o.items[g] ? state[g].worn && state[g].item === o.items[g].id && !!state[g].tucked === !!o.items[g].tucked : !state[g].worn));
+  // The same pieces, in the same order, tucked the same way.
+  const matches = (o) => {
+    const mine = wornNow();
+    const { order } = layerOrder(o.items);
+    return mine.length === order.length && mine.every((g, i) => state[g].item === o.items[order[i]].id && (groupOf(g) !== 'top' || !!state[g].tucked === !!o.items[order[i]].tucked));
+  };
   let onSettled = [];
   let still = true;
   const whenSettled = () => (still ? Promise.resolve() : new Promise((done) => onSettled.push(done)));
-  const wornNow = () => names.filter((g) => state[g].worn);
   const same = () => [...outfits.values()].find(matches);
   const outfitName = $('outfitname');
   const nextName = () => {
@@ -310,7 +338,7 @@ export function createCloset({ names, state, fits, studio, painters, say, figure
   const saveOutfit = async () => {
     const worn = wornNow();
     if (!worn.length) return;
-    const o = { id: newId(), name: outfitName.value.trim() || nextName(), items: Object.fromEntries(worn.map((g) => [g, { id: state[g].item, tucked: !!state[g].tucked }])), thumb: null, made: Date.now() };
+    const o = { id: newId(), name: outfitName.value.trim() || nextName(), items: Object.fromEntries(worn.map((g) => [g, { id: state[g].item, tucked: !!state[g].tucked, ...(state[g].layer !== undefined && { layer: state[g].layer }) }])), thumb: null, made: Date.now() };
     await keep('outfits', o);
     draw();
     say(`${o.name} is saved. Find it under Outfits in your closet.`);
@@ -335,45 +363,53 @@ export function createCloset({ names, state, fits, studio, painters, say, figure
 
   // ---- What the mannequin has on ----
   const wornList = $('worn');
-  let rackKind = null;
+  let rackCat = null;
   let rackKey = '';
+  const inCategory = (c) => [...items.values()].filter((r) => TYPES[r.spec.type].category === c);
   const drawRack = () => {
-    const kinds = names.filter((g) => [...items.values()].some((r) => r.kind === g));
-    // Start with something that isn't on yet.
-    if (!kinds.includes(rackKind)) rackKind = kinds.find((g) => !state[g].worn) ?? kinds[0] ?? null;
-    $('racks').replaceChildren(...kinds.map((g) => {
-      const b = button(PLURAL[g], () => { rackKind = g; drawRack(); });
-      b.setAttribute('aria-pressed', g === rackKind);
+    const cats = CATEGORIES.filter((c) => inCategory(c).length);
+    if (!cats.includes(rackCat)) rackCat = cats[0] ?? null;
+    $('racks').replaceChildren(...cats.map((c) => {
+      const b = button(c, () => { rackCat = c; drawRack(); });
+      b.setAttribute('aria-pressed', c === rackCat);
       return b;
     }));
+    const worn = wornNow();
     $('rack').replaceChildren(
-      ...[...items.values()].filter((r) => r.kind === rackKind).sort((a, b) => b.made - a.made).map((r) => {
+      ...inCategory(rackCat).sort((a, b) => b.made - a.made).map((r) => {
         const on = el('button', { type: 'button', className: 'pick' }, thumb(r.thumb, ''), el('span', { textContent: nameOf(r) }));
         if (!r.thumb) on.classList.add('waiting');
         on.style.setProperty('--dye', r.spec.colour);
         on.setAttribute('aria-pressed', isWorn(r));
         on.addEventListener('click', () => putOn(items.get(r.id)));
-        return el('li', {}, on);
+        const li = el('li', {}, on);
+        // Room for another of the same kind on top?
+        const same = worn.filter((g) => kindOf(g) === r.kind);
+        if (!isWorn(r) && same.length === 1 && !GARMENTS[r.kind].bottom) {
+          const over = button('Add over', () => putOn(items.get(r.id), true));
+          over.setAttribute('aria-label', `Wear ${nameOf(r)} over ${nameOf(recordOf(same[0]) ?? r)}`);
+          li.append(el('div', { className: 'acts' }, over));
+        }
+        return li;
       }),
       el('li', {}, button('Make something new', () => edit(null, 'outfit'), { className: 'pick new' }))
     );
   };
   const drawOutfit = () => {
     const worn = wornNow();
-    const key = JSON.stringify([worn.map((g) => [state[g].item, !!state[g].tucked, recordOf(g)?.thumb, recordOf(g) && nameOf(recordOf(g))]), [...outfits.values()].map((o) => [o.id, o.name]), [...items.values()].map((r) => [r.id, r.thumb]), ready]);
+    const key = JSON.stringify([worn.map((g) => [g, state[g].item, !!state[g].tucked, recordOf(g)?.thumb, recordOf(g) && nameOf(recordOf(g))]), [...outfits.values()].map((o) => [o.id, o.name]), [...items.values()].map((r) => [r.id, r.thumb]), ready]);
     if (key === rackKey) return;
     rackKey = key;
     // Outermost first, the way you would take them off.
-    const { order } = layerOrder(Object.fromEntries(worn.map((g) => [g, state[g]])));
-    const seen = [...order].reverse().filter((g) => recordOf(g));
+    const seen = worn.filter((g) => recordOf(g)).reverse();
     wornList.replaceChildren(...seen.map((g) => {
       const r = recordOf(g);
       const acts = el('div', { className: 'acts' });
-      if (!GARMENTS[g].bottom && !GARMENTS[g].outer && names.some((k) => GARMENTS[k].bottom && state[k].worn)) {
+      if (groupOf(g) === 'top' && state.trousers.worn) {
         const t = button('Tuck in', () => {
           const tuck = !state[g].tucked;
           // Whatever is underneath goes in too, and untucking frees what is on top.
-          const tops = names.filter((k) => !GARMENTS[k].bottom && !GARMENTS[k].outer);
+          const tops = worn.filter((k) => groupOf(k) === 'top');
           tops.forEach((k, i) => { if (tuck ? i <= tops.indexOf(g) : i >= tops.indexOf(g)) state[k].tucked = tuck; });
           wear({});
         });
@@ -381,7 +417,17 @@ export function createCloset({ names, state, fits, studio, painters, say, figure
         acts.append(t);
       }
       acts.append(button('Edit', () => edit(r.id, 'outfit')), button('Take off', () => wear({ [g]: null })));
-      return el('li', { id: `worn-${g}` }, thumb(r.thumb, ''), el('div', {}, el('b', { textContent: nameOf(r) }), el('small', { textContent: `${r.spec.fabric}, ${r.fit.toLowerCase()}` }), acts));
+      const row = el('li', { id: `worn-${g}` }, thumb(r.thumb, ''), el('div', {}, el('b', { textContent: nameOf(r) }), el('small', { textContent: `${r.spec.fabric}, ${r.fit.toLowerCase()}` }), acts));
+      const stack = worn.filter((k) => groupOf(k) === groupOf(g));
+      if (stack.length > 1) {
+        const mover = (sign, over, text) => {
+          const b = button(sign, () => shift(g, over), { title: text, disabled: !stack[stack.indexOf(g) + over] });
+          b.setAttribute('aria-label', `${text}: ${nameOf(r)}`);
+          return b;
+        };
+        row.append(el('div', { className: 'order' }, mover('↑', 1, 'Move out a layer'), mover('↓', -1, 'Move in a layer')));
+      }
+      return row;
     }));
     $('bare').hidden = worn.length > 0;
     $('keepoutfit').hidden = !worn.length;
@@ -401,9 +447,10 @@ export function createCloset({ names, state, fits, studio, painters, say, figure
     if (!o.thumb) on.classList.add('waiting');
     on.addEventListener('click', () => {
       const now = outfits.get(o.id);
-      wear(Object.fromEntries(names.map((g) => {
-        const r = items.get(now.items[g]?.id);
-        return [g, r ? { fit: r.fit, item: { ...readGarment(g, r.spec), worn: true, tucked: now.items[g].tucked, item: r.id } } : null];
+      wear(Object.fromEntries(SLOTS.map((g) => {
+        const v = now.items[g];
+        const r = items.get(v?.id);
+        return [g, r ? { fit: r.fit, item: { ...readGarment(r.kind, r.spec), worn: true, tucked: v.tucked, item: r.id, ...(v.layer !== undefined && { layer: v.layer }) } } : null];
       })));
       visit('outfit');
     });
@@ -434,8 +481,10 @@ export function createCloset({ names, state, fits, studio, painters, say, figure
     const all = [...items.values()].sort((a, b) => b.made - a.made);
     const tints = [...new Set(all.map((r) => nameColour(r.spec.colour).group))];
     if (colour && !tints.includes(colour)) colour = null;
-    if (kind !== 'all' && !all.some((r) => r.kind === kind)) kind = 'all';
-    const some = all.filter((r) => (kind === 'all' || r.kind === kind) && (!colour || nameColour(r.spec.colour).group === colour));
+    const fileOf = (r) => TYPES[r.spec.type];
+    if (!all.some((r) => fileOf(r).category === category)) category = type = null;
+    if (!all.some((r) => r.spec.type === type)) type = null;
+    const some = all.filter((r) => (!category || fileOf(r).category === category) && (!type || r.spec.type === type) && (!colour || nameColour(r.spec.colour).group === colour));
     cards.clear();
     outfitCards.clear();
     shelf.replaceChildren(...some.map(itemCard));
@@ -444,11 +493,15 @@ export function createCloset({ names, state, fits, studio, painters, say, figure
     $('filters').hidden = all.length < 2 || !$('outfits').hidden;
     $('noneleft').hidden = !all.length || some.length > 0;
     $('nooutfits').hidden = !ready || outfits.size > 0;
-    $('kinds').replaceChildren(...['all', ...names.filter((g) => all.some((r) => r.kind === g))].map((k) => {
-      const b = button(k === 'all' ? 'All' : PLURAL[k], () => { kind = k; draw(); });
-      b.setAttribute('aria-pressed', kind === k);
+    const chip = (text, on, act) => {
+      const b = button(text, () => { act(); draw(); });
+      b.setAttribute('aria-pressed', on);
       return b;
-    }));
+    };
+    $('kinds').replaceChildren(chip('All', !category, () => { category = type = null; }), ...CATEGORIES.filter((c) => all.some((r) => fileOf(r).category === c)).map((c) => chip(c, category === c, () => { category = c; type = null; })));
+    const kinds = Object.keys(TYPES).filter((t) => TYPES[t].category === category && all.some((r) => r.spec.type === t));
+    $('subkinds').hidden = kinds.length < 2;
+    $('subkinds').replaceChildren(...kinds.map((t) => chip(plural(TYPES[t].label), type === t, () => { type = type === t ? null : t; })));
     $('tints').replaceChildren(...Object.keys(GROUPS).filter((t) => tints.includes(t)).map((t) => {
       const b = button('', () => { colour = colour === t ? null : t; draw(); }, { title: t });
       b.style.background = GROUPS[t];
@@ -491,12 +544,12 @@ export function createCloset({ names, state, fits, studio, painters, say, figure
     } catch { /* handled below */ }
     if (data?.app !== 'closet' || !Array.isArray(data.items)) return say("That file isn't a closet backup.");
     const text = (v) => typeof v === 'string' && v.length > 0 && v.length < 80;
-    const its = data.items.filter((r) => text(r?.id) && names.includes(r.kind)).map((r) => ({ id: r.id, kind: r.kind, fit: usualFit(r.kind, r.fit), spec: readGarment(r.kind, r.spec), info: readInfo(r.info), thumb: text(r.thumb) ? r.thumb : null, made: Number.isFinite(r.made) ? r.made : Date.now() }));
+    const its = data.items.filter((r) => text(r?.id) && Object.hasOwn(GARMENTS, r.kind)).map((r) => ({ id: r.id, kind: r.kind, fit: usualFit(r.kind, r.fit), spec: readGarment(r.kind, r.spec), info: readInfo(r.info), thumb: text(r.thumb) ? r.thumb : null, made: Number.isFinite(r.made) ? r.made : Date.now() }));
     const have = new Set([...items.keys(), ...its.map((r) => r.id)]);
     const outs = (Array.isArray(data.outfits) ? data.outfits : []).filter((o) => text(o?.id) && o.items && typeof o.items === 'object').map((o) => ({
       id: o.id,
       name: String(o.name ?? 'Outfit').slice(0, 60),
-      items: Object.fromEntries(names.filter((g) => have.has(o.items[g]?.id)).map((g) => [g, { id: o.items[g].id, tucked: o.items[g].tucked === true }])),
+      items: Object.fromEntries(SLOTS.filter((g) => have.has(o.items[g]?.id)).map((g) => [g, { id: o.items[g].id, tucked: o.items[g].tucked === true, ...(Number.isFinite(o.items[g].layer) && { layer: o.items[g].layer }) }])),
       thumb: text(o.thumb) ? o.thumb : null,
       made: Number.isFinite(o.made) ? o.made : Date.now(),
     })).filter((o) => Object.keys(o.items).length);
@@ -525,11 +578,11 @@ export function createCloset({ names, state, fits, studio, painters, say, figure
   });
 
   (async () => {
-    for (const r of await db.all('items')) if (names.includes(r?.kind)) items.set(r.id, { ...r, spec: readGarment(r.kind, r.spec), info: readInfo(r.info) });
+    for (const r of await db.all('items')) if (Object.hasOwn(GARMENTS, r?.kind ?? '')) items.set(r.id, { ...r, spec: readGarment(r.kind, r.spec), info: readInfo(r.info) });
     for (const o of await db.all('outfits')) if (o?.items) outfits.set(o.id, o);
     ready = true;
     // Everything worn belongs in the closet, including what you first arrive to.
-    for (const g of names) if (state[g].worn && changed(g)) {
+    for (const g of SLOTS) if (state[g].worn && changed(g)) {
       const record = recordOf(g);
       const r = await saveItem(g, { info: record && infoForCopy(record.info) });
       state[g].item = r.id;
@@ -539,7 +592,7 @@ export function createCloset({ names, state, fits, studio, painters, say, figure
     draw();
     for (const r of items.values()) if (!r.thumb) photograph(r);
     // Forget pictures nothing uses. Undo starts afresh on each visit.
-    const live = names.flatMap((g) => [state[g].photo, ...state[g].art.map((a) => a.img)]);
+    const live = SLOTS.flatMap((g) => [state[g].photo, ...state[g].art.map((a) => a.img)]);
     tidyImages(new Set([...picturesIn([...items.values()], [...outfits.values()]), ...live.filter(Boolean)]));
   })();
 

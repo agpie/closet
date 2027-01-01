@@ -21,7 +21,7 @@ export function armClearance(top, p) {
 // `under` describes the layer beneath: how far it stands off the skin, and
 // how far down the arm it reaches. The rule for layering is simple: cloth sits
 // at its own size, or just outside whatever is under it, whichever is larger.
-export function makeTop(tee, b, cloth, quality, under = null, tuck = null) {
+export function makeTop(tee, b, cloth, quality, under = null, tuck = null, ready = null) {
   const { u, mark, frame, arm } = b;
   const fine = quality === 'fine';
   const C = tee.chest * 2;
@@ -237,131 +237,136 @@ export function makeTop(tee, b, cloth, quality, under = null, tuck = null) {
     return lerp(onSleeve(x, y, z), line, smoothstep(armpit - 1, armpit + 6, y));
   };
 
-  const h = fine ? 1.15 : 1.7;
-  const field = [{ d: solid, k: 1 }];
-  const floorY = Math.min(hemY - 4, frame.toWorld(0, end, 0)[1] - 6);
-  const raw = mesh(field, { min: [0, floorY, -34 * u - chestEase], max: [arm.length * 0.62 + 26, y1 + 8 * u, 40 * u + chestEase] }, h, true);
-  let m = { p: Array.from(raw.positions), t: Array.from(raw.index) };
-  const project = (x, y, z) => {
-    const e = 0.1;
-    const d = solid(x, y, z);
-    const g = [solid(x + e, y, z) - solid(x - e, y, z), solid(x, y + e, z) - solid(x, y - e, z), solid(x, y, z + e) - solid(x, y, z - e)];
-    const l = Math.hypot(...g) || 1;
-    return [x - (g[0] / l) * d, y - (g[1] / l) * d, z - (g[2] / l) * d];
-  };
-  m = trim(m, hemCut, h, project);
-  m = trim(m, cuffCut, h, project);
-  m = trim(m, neckCut, h, project);
-  if (jacket) m = trim(m, frontCut, h, project);
-  m = largest(m);
-
   const skin = 0.16 + cloth.thickness;
   const touch = b.touch;
-  let rest = m;
-  {
-    // How much wider the real cloth is than this slim starting shape.
-    const levelsAt = (y) => {
-      const v = clamp((y - y0) / (y1 - y0), 0, 1) * (levels - 1);
-      return Math.min(Math.round(v), levels - 1);
+  // The slow part: cut the shape, let it settle and lay out the pattern.
+  const build = () => {
+    const h = fine ? 1.15 : 1.7;
+    const field = [{ d: solid, k: 1 }];
+    const floorY = Math.min(hemY - 4, frame.toWorld(0, end, 0)[1] - 6);
+    const raw = mesh(field, { min: [0, floorY, -34 * u - chestEase], max: [arm.length * 0.62 + 26, y1 + 8 * u, 40 * u + chestEase] }, h, true);
+    let m = { p: Array.from(raw.positions), t: Array.from(raw.index) };
+    const project = (x, y, z) => {
+      const e = 0.1;
+      const d = solid(x, y, z);
+      const g = [solid(x + e, y, z) - solid(x - e, y, z), solid(x, y + e, z) - solid(x, y - e, z), solid(x, y, z + e) - solid(x, y, z - e)];
+      const l = Math.hypot(...g) || 1;
+      return [x - (g[0] / l) * d, y - (g[1] / l) * d, z - (g[2] / l) * d];
     };
-    const start = R.map((row) => row.reduce((sum, q, k) => {
-      if (!k) return 0;
-      const a0 = ((k - 1) / ANGLES) * Math.PI;
-      const a1 = (k / ANGLES) * Math.PI;
-      return sum + 2 * Math.hypot(q * Math.sin(a1) - row[k - 1] * Math.sin(a0), q * Math.cos(a1) - row[k - 1] * Math.cos(a0));
-    }, 0));
-    const n = m.p.length / 3;
-    const grow = new Float64Array(n);
-    const onArm = new Float64Array(n);
-    const hold = new Float64Array(n);
-    const gaps = new Float64Array(n);
-    const p = m.p.slice();
-    for (let i = 0; i < n; i++) {
-      const [x, y, z] = [p[i * 3], p[i * 3 + 1], p[i * 3 + 2]];
-      const s = clamp(onSleeve(x, y, z) / 3 + 0.5, 0, 1);
-      onArm[i] = s;
-      const free = smoothstep(mark.shoulder - 3 * u, mark.chest - 2 * u, y);
-      const across = Math.sin(Math.atan2(Math.abs(x), z - cz)) ** 2;
-      // More of the spare cloth collects at the sides than front and back.
-      const body = Math.max(0, width(y) / start[levelsAt(y)] - 1) * free * (0.6 + 0.8 * across);
-      const l = local(x, y, z);
-      const arms = Math.max(0, sleeveR(l[1]) / startR(l[1]) - 1) * smoothstep(seamTop + 1, seamTop - 6, l[1]);
-      grow[i] = lerp(body, arms, s);
-      gaps[i] = skin + 0.1 + lerp(baseAt(y), baseOnArm(l[1]), s);
-      // Broad, uneven ripples decide where folds form.
-      const a = Math.atan2(x, z - cz);
-      const phase = lerp(a, Math.atan2(l[2], l[0]), s);
-      // Few, wide and slanting: narrow upright pleats look like curtains.
-      const wave = Math.sin(phase * lerp(4, 3, s) + 1.3 + y * 0.09) + 0.6 * Math.sin(phase * lerp(6, 4, s) + 4.1 - y * 0.13) + 0.5 * Math.sin(phase * 2 + 2.2 + y * 0.21);
-      const push = wave * Math.min(1, grow[i] * 4) * 0.7;
-      const out = s > 0.5 ? null : [Math.sin(a), Math.cos(a)];
-      if (out) {
-        p[i * 3] += out[0] * push;
-        p[i * 3 + 2] += out[1] * push;
+    m = trim(m, hemCut, h, project);
+    m = trim(m, cuffCut, h, project);
+    m = trim(m, neckCut, h, project);
+    if (jacket) m = trim(m, frontCut, h, project);
+    m = largest(m);
+
+    let rest = m;
+    {
+      // How much wider the real cloth is than this slim starting shape.
+      const levelsAt = (y) => {
+        const v = clamp((y - y0) / (y1 - y0), 0, 1) * (levels - 1);
+        return Math.min(Math.round(v), levels - 1);
+      };
+      const start = R.map((row) => row.reduce((sum, q, k) => {
+        if (!k) return 0;
+        const a0 = ((k - 1) / ANGLES) * Math.PI;
+        const a1 = (k / ANGLES) * Math.PI;
+        return sum + 2 * Math.hypot(q * Math.sin(a1) - row[k - 1] * Math.sin(a0), q * Math.cos(a1) - row[k - 1] * Math.cos(a0));
+      }, 0));
+      const n = m.p.length / 3;
+      const grow = new Float64Array(n);
+      const onArm = new Float64Array(n);
+      const hold = new Float64Array(n);
+      const gaps = new Float64Array(n);
+      const p = m.p.slice();
+      for (let i = 0; i < n; i++) {
+        const [x, y, z] = [p[i * 3], p[i * 3 + 1], p[i * 3 + 2]];
+        const s = clamp(onSleeve(x, y, z) / 3 + 0.5, 0, 1);
+        onArm[i] = s;
+        const free = smoothstep(mark.shoulder - 3 * u, mark.chest - 2 * u, y);
+        const across = Math.sin(Math.atan2(Math.abs(x), z - cz)) ** 2;
+        // More of the spare cloth collects at the sides than front and back.
+        const body = Math.max(0, width(y) / start[levelsAt(y)] - 1) * free * (0.6 + 0.8 * across);
+        const l = local(x, y, z);
+        const arms = Math.max(0, sleeveR(l[1]) / startR(l[1]) - 1) * smoothstep(seamTop + 1, seamTop - 6, l[1]);
+        grow[i] = lerp(body, arms, s);
+        gaps[i] = skin + 0.1 + lerp(baseAt(y), baseOnArm(l[1]), s);
+        // Broad, uneven ripples decide where folds form.
+        const a = Math.atan2(x, z - cz);
+        const phase = lerp(a, Math.atan2(l[2], l[0]), s);
+        // Few, wide and slanting: narrow upright pleats look like curtains.
+        const wave = Math.sin(phase * lerp(4, 3, s) + 1.3 + y * 0.09) + 0.6 * Math.sin(phase * lerp(6, 4, s) + 4.1 - y * 0.13) + 0.5 * Math.sin(phase * 2 + 2.2 + y * 0.21);
+        const push = wave * Math.min(1, grow[i] * 4) * 0.7;
+        const out = s > 0.5 ? null : [Math.sin(a), Math.cos(a)];
+        if (out) {
+          p[i * 3] += out[0] * push;
+          p[i * 3 + 2] += out[1] * push;
+        }
+        const top = smoothstep(5 * u, 1.5 * u, Math.abs(z - ridge)) * smoothstep(seamX + 3, seamX - 2, Math.abs(x)) * (y > mark.shoulder - 8 * u ? 1 : 0);
+        const collar = smoothstep(tee.collar + 7, tee.collar * 0.5, neckCut(x, y, z));
+        hold[i] = Math.max(top * 0.5, collar * 0.35);
       }
-      const top = smoothstep(5 * u, 1.5 * u, Math.abs(z - ridge)) * smoothstep(seamX + 3, seamX - 2, Math.abs(x)) * (y > mark.shoulder - 8 * u ? 1 : 0);
-      const collar = smoothstep(tee.collar + 7, tee.collar * 0.5, neckCut(x, y, z));
-      hold[i] = Math.max(top * 0.5, collar * 0.35);
+      const axis = [Math.sin(arm.angle), -Math.cos(arm.angle), 0];
+      const length = (a, b2, d) => {
+        const k = (grow[a] + grow[b2]) / 2;
+        if (k < 1e-3) return d;
+        const e = [0, 1, 2].map((c) => m.p[b2 * 3 + c] - m.p[a * 3 + c]);
+        const flat = Math.hypot(...e);
+        const s = (onArm[a] + onArm[b2]) / 2;
+        const side = m.p[a * 3] < 0 ? -1 : 1;
+        const along = lerp(Math.abs(e[1]), Math.abs(e[0] * axis[0] * side + e[1] * axis[1]), s);
+        const round = Math.sqrt(Math.max(flat * flat - along * along, 0)) * (1 + k);
+        return Math.hypot(along, round);
+      };
+      m = { t: m.t, p: settle({ p, t: m.t }, touch, { steps: fine ? 110 : 36, passes: fine ? 9 : 6, gap: gaps, bend: cloth.bend, stretch: cloth.stretch, weight: cloth.weight, slack: cloth.slack, hold, top: neckY, length }) };
+      m.p = relax(m, cloth.relax, hold);
     }
-    const axis = [Math.sin(arm.angle), -Math.cos(arm.angle), 0];
-    const length = (a, b2, d) => {
-      const k = (grow[a] + grow[b2]) / 2;
-      if (k < 1e-3) return d;
-      const e = [0, 1, 2].map((c) => m.p[b2 * 3 + c] - m.p[a * 3 + c]);
-      const flat = Math.hypot(...e);
-      const s = (onArm[a] + onArm[b2]) / 2;
-      const side = m.p[a * 3] < 0 ? -1 : 1;
-      const along = lerp(Math.abs(e[1]), Math.abs(e[0] * axis[0] * side + e[1] * axis[1]), s);
-      const round = Math.sqrt(Math.max(flat * flat - along * along, 0)) * (1 + k);
-      return Math.hypot(along, round);
-    };
-    m = { t: m.t, p: settle({ p, t: m.t }, touch, { steps: fine ? 110 : 36, passes: fine ? 9 : 6, gap: gaps, bend: cloth.bend, stretch: cloth.stretch, weight: cloth.weight, slack: cloth.slack, hold, top: neckY, length }) };
-    m.p = relax(m, cloth.relax, hold);
-  }
-  // Refine the settled cloth and its unsettled twin together, so the pattern
-  // below is measured on smooth, undistorted cloth.
-  ({ mesh: rest } = subdivide(rest, []));
-  ({ mesh: m } = subdivide(m, []));
+    // Refine the settled cloth and its unsettled twin together, so the pattern
+    // below is measured on smooth, undistorted cloth.
+    ({ mesh: rest } = subdivide(rest, []));
+    ({ mesh: m } = subdivide(m, []));
 
-  // Where each point sits on the pattern: used to lay out knit, seams and ribs.
-  const ring = C / (2 * Math.PI);
-  const sr = Math.max(topR, open);
-  const flat = [];
-  const tubeUv = [];
-  const edge = [];
-  const trimUv = [];
-  for (let i = 0; i < rest.p.length; i += 3) {
-    const [x, y, z] = [rest.p[i], rest.p[i + 1], rest.p[i + 2]];
-    const l = local(x, y, z);
-    const side = x < 0 ? -1 : 1;
-    flat.push(acrossAt(Math.atan2(x, z - cz), y), lookup(S, Math.abs(Math.atan2(x, z - cz)), y) + Math.max(0, y - y1));
-    tubeUv.push(Math.atan2(l[2] - bend(l[1]), l[0]) * sr * side, l[1]);
-    const s = armSeam(x, y, z);
-    edge.push(y - hemY, s > -4 ? l[1] - end : 99, neckCut(x, y, z), s);
-    trimUv.push(Math.atan2(x, z - ridge) * halfNeck, y > armpit && Math.abs(x) < seamX + 3 && y > neckY - 11 * u && tee.neck !== 'Roll' ? z - ridge : 99, y < armpit + 2 ? (Math.abs(Math.atan2(Math.abs(x), z - cz)) - Math.PI / 2) * ring : 99, s > 0 ? 99 : frontCut(x, y, z));
-  }
-  const attrs = [
-    { size: 2, data: flat, period: C },
-    { size: 2, data: tubeUv, period: 2 * Math.PI * sr },
-    { size: 4, data: edge },
-    { size: 4, data: trimUv, period: 2 * Math.PI * halfNeck },
-  ];
+    // Where each point sits on the pattern: used to lay out knit, seams and ribs.
+    const ring = C / (2 * Math.PI);
+    const sr = Math.max(topR, open);
+    const flat = [];
+    const tubeUv = [];
+    const edge = [];
+    const trimUv = [];
+    for (let i = 0; i < rest.p.length; i += 3) {
+      const [x, y, z] = [rest.p[i], rest.p[i + 1], rest.p[i + 2]];
+      const l = local(x, y, z);
+      const side = x < 0 ? -1 : 1;
+      flat.push(acrossAt(Math.atan2(x, z - cz), y), lookup(S, Math.abs(Math.atan2(x, z - cz)), y) + Math.max(0, y - y1));
+      tubeUv.push(Math.atan2(l[2] - bend(l[1]), l[0]) * sr * side, l[1]);
+      const s = armSeam(x, y, z);
+      edge.push(y - hemY, s > -4 ? l[1] - end : 99, neckCut(x, y, z), s);
+      trimUv.push(Math.atan2(x, z - ridge) * halfNeck, y > armpit && Math.abs(x) < seamX + 3 && y > neckY - 11 * u && tee.neck !== 'Roll' ? z - ridge : 99, y < armpit + 2 ? (Math.abs(Math.atan2(Math.abs(x), z - cz)) - Math.PI / 2) * ring : 99, s > 0 ? 99 : frontCut(x, y, z));
+    }
+    const attrs = [
+      { size: 2, data: flat, period: C },
+      { size: 2, data: tubeUv, period: 2 * Math.PI * sr },
+      { size: 4, data: edge },
+      { size: 4, data: trimUv, period: 2 * Math.PI * halfNeck },
+    ];
 
-  if (jacket && tee.neck !== 'Stand') attrs.push({ size: 2, data: flaps(rest, tee, { neckCut, frontCut, gapeAt, breakY, ridge, gorge: mark.shoulder - 5.5 * u }) });
+    if (jacket && tee.neck !== 'Stand') attrs.push({ size: 2, data: flaps(rest, tee, { neckCut, frontCut, gapeAt, breakY, ridge, gorge: mark.shoulder - 5.5 * u }) });
 
 
-  // Smoothing can pull cloth inwards: make sure nothing touches the skin.
-  const dir = [0, 0, 0];
-  for (let i = 0; i < m.p.length; i += 3) {
-    const d = touch(m.p[i], m.p[i + 1], m.p[i + 2], dir);
-    // Edge data says whether this point is on the sleeve, and how far along.
-    const at = (i / 3) * 4;
-    const lift = skin + (under ? (attrs[2].data[at + 3] > 0 ? baseOnArm(attrs[2].data[at + 1] + end) : baseAt(m.p[i + 1])) : 0);
-    if (d < lift) for (let c = 0; c < 3; c++) m.p[i + c] += dir[c] * (lift - d);
-  }
+    // Smoothing can pull cloth inwards: make sure nothing touches the skin.
+    const dir = [0, 0, 0];
+    for (let i = 0; i < m.p.length; i += 3) {
+      const d = touch(m.p[i], m.p[i + 1], m.p[i + 2], dir);
+      // Edge data says whether this point is on the sleeve, and how far along.
+      const at = (i / 3) * 4;
+      const lift = skin + (under ? (attrs[2].data[at + 3] > 0 ? baseOnArm(attrs[2].data[at + 1] + end) : baseAt(m.p[i + 1])) : 0);
+      if (d < lift) for (let c = 0; c < 3; c++) m.p[i + c] += dir[c] * (lift - d);
+    }
+    return { p: m.p, t: m.t, attrs };
+  };
+  const { p, t: faces, attrs } = ready === 'plan' ? {} : ready ?? build();
   return {
-    p: m.p,
-    t: m.t,
+    p,
+    t: faces,
     attrs,
     thickness: cloth.thickness,
     collar: jacket && tee.neck !== 'Stand' ? 0 : tee.collar,
