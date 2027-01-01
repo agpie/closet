@@ -11,6 +11,7 @@ Things we have agreed are good enough for now, to come back to.
 - [ ] Let clothes swing a little when you brush past them.
 
 ## Speed
+- [ ] Camera moves: slow and a little jittery. Draw fewer pixels and simpler shadows while anything is moving, then sharpen when it stops.
 - [ ] Settle every garment at the same time instead of one after another. A full outfit takes about 10 s in testing.
 - [ ] Reuse a settled garment when only something outside it changes.
 
@@ -29,6 +30,7 @@ Things we have agreed are good enough for now, to come back to.
 - [ ] Trousers: joggers with a ribbed or elastic waist.
 
 ## Mannequin
+- [ ] Natural poses: arms closer to the body, weight on one leg, a hand in a pocket. Drape the clothes with the arms out, then move the arms and cloth together and let the cloth settle again.
 - [ ] Very mismatched measurements, such as wide hips with slim thighs, look odd.
 
 ## Graphics and photos

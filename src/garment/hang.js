@@ -11,9 +11,9 @@ import { GARMENTS } from './specs.js';
 export const HANGER = {
   barRadius: 1.3, // of the rail's bar, whose top is at y = 0
   wood: -8.1, // top of the wooden shoulders at the middle
-  slope: 0.23, // how fast they fall away, per cm
+  slope: 0.414, // how fast they fall away, per cm: 135 degrees between the arms
   half: 21.5, // half the width of a full-size hanger
-  trouserBar: -17, // centre of the lower bar trousers fold over
+  trouserBar: -21.5, // centre of the lower bar trousers fold over
   trouserRadius: 0.85,
 };
 const SHOULDER_TOP = HANGER.wood + 1.35; // cloth lies just over the wood
@@ -205,9 +205,9 @@ function top(kind, spec, rand, out) {
   const phase = Array.from({ length: 10 }, () => rand() * Math.PI * 2);
   const lean = (rand() - 0.5) * 2;
 
-  const shoulderY = (a) => SHOULDER_TOP - HANGER.slope * Math.min(a, hz) - 0.62 * Math.max(0, a - hz) - 2.4 * smooth(S - 5, S, a) ** 2;
+  const shoulderY = (a) => SHOULDER_TOP - HANGER.slope * Math.min(a, hz) - 0.66 * Math.max(0, a - hz) - 1.7 * smooth(S - 5, S, a) ** 2;
   const tipY = shoulderY(S);
-  const armY = Math.min(SHOULDER_TOP - arm, tipY - 4);
+  const armY = Math.min(SHOULDER_TOP - arm - 3, tipY - arm * 0.62);
   const waistY = Math.min(armY - 2, ynp - L * 0.66);
   const width = (y) =>
     through(
@@ -244,7 +244,8 @@ function top(kind, spec, rand, out) {
       const line = s * (hz - 2 - (SHOULDER_TOP - y) * 0.22);
       f += 0.75 * stiff * Math.exp(-(((z - line) / 2.6) ** 2)) * smooth(0.02, 0.18, d) * (1 - smooth(0.3, 0.65, d));
     }
-    return (f + lean * d * d) * smooth(0.02, 0.2, d);
+    // Nothing shifts where the wood is, or it would show through.
+    return (f + lean * d * d) * smooth(0.13, 0.36, d);
   };
   const thickAt = (z, y) => {
     const d = depth(y);
@@ -363,7 +364,7 @@ function top(kind, spec, rand, out) {
     // The outer edge leaves the shoulder, rounds over it and falls, short
     // sleeves standing further out than long ones. The inner edge follows the
     // armhole seam until the sleeve is at its full width.
-    const out = long ? 0.13 + 0.05 * (S < C ? 1 : 0) : 0.5;
+    const out = long ? 0.13 + 0.05 * (S < C ? 1 : 0) : 0.42;
     const [dz, dy] = [Math.sin(out), -Math.cos(out)];
     const tip = S - 1.6;
     const y0 = shoulderY(tip) - 0.1;
@@ -586,7 +587,7 @@ function top(kind, spec, rand, out) {
       }
     }
   }
-  Object.assign(out, m.finish(), { buttons, zip, hanger: { half: clamp(S - 2.6, 13, HANGER.half), trouser: false } });
+  Object.assign(out, m.finish(), { buttons, zip, hanger: { half: clamp(S - 4.6, 12, HANGER.half), trouser: false } });
 }
 
 // ---- Trousers, folded over the lower bar of their hanger ----

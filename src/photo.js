@@ -23,20 +23,19 @@ export function createPhotoMode({ studio, say, rail, rooms }) {
     frame.hidden = $('photobar').hidden = !on;
     if (on) {
       goBack = rooms.now;
-      $('withrail').checked = rail.group.visible;
+      $('withrail').checked = false;
+      rail.roll(true);
       studio.footer = $('photobar').offsetHeight + 36;
       rooms.photo(aspect);
     }
     rooms.go(on ? 'photo' : goBack);
     studio.setLens(on ? { blur: +$('blur').value } : { blur: 0, focus: null });
-    rail.group.visible = on ? $('withrail').checked : true;
     studio.invalidate();
     if (on) $('photodone').focus({ preventScroll: true });
     outline();
   };
   $('withrail').addEventListener('change', () => {
-    rail.group.visible = $('withrail').checked;
-    studio.invalidate();
+    rail.roll(!$('withrail').checked);
   });
   const watch = new ResizeObserver(() => {
     if (on) studio.footer = $('photobar').offsetHeight + 36;
@@ -71,7 +70,7 @@ export function createPhotoMode({ studio, say, rail, rooms }) {
     busy = true;
     $('shoot').disabled = true;
     try {
-      const blob = await studio.shoot({ aspect, cutout: $('cutout').checked, hide: $('cutout').checked ? [rail.group] : [], progress: (f) => say(`Developing ${Math.round(f * 100)}%`) });
+      const blob = await studio.shoot({ aspect, cutout: $('cutout').checked, hide: $('cutout').checked || !$('withrail').checked ? [rail.group] : [], progress: (f) => say(`Developing ${Math.round(f * 100)}%`) });
       say('');
       if (!(await saveFile(blob, 'outfit.png'))) fallback(blob);
     } catch {
