@@ -11,8 +11,7 @@ Things we have agreed are good enough for now, to come back to.
 - [ ] Let clothes swing a little when you brush past them.
 
 ## Speed
-- [ ] Camera moves: slow and a little jittery. Draw fewer pixels and simpler shadows while anything is moving, then sharpen when it stops.
-- [ ] Settle every garment at the same time instead of one after another. A full outfit takes about 10 s in testing.
+- [ ] Settle every garment at the same time instead of one after another. A full outfit takes about 9 s in testing; each garment needs only the sizes of the one beneath, so they can run side by side.
 - [ ] Reuse a settled garment when only something outside it changes.
 
 ## Fit and drape

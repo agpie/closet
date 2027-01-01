@@ -1,12 +1,16 @@
 // The photo studio: camera, lights, floor and progressive rendering.
-// While anything moves you see a quick frame. Once still, dozens of frames with
-// slightly different light and camera positions are averaged, which gives true
-// soft shadows, contact shading and clean edges.
+// While anything moves you see quick frames: fixed lights whose shadows are kept
+// from frame to frame, drawn at a modest size. Once still, dozens of frames
+// with slightly different light and camera positions are averaged, which gives
+// true soft shadows, contact shading and clean edges.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 const SAMPLES = 72;
 const DOME = 5;
+const PAUSE = 110; // ms of stillness before the slow, fine frames begin
+const QUICK = 1.7e6; // most pixels in a quick frame
+const FADE = 12; // fine frames over which the quick picture gives way
 // Shadows cover the mannequin and the rail beside it.
 const LIT = 215;
 const LIT_X = 60;
@@ -62,10 +66,10 @@ export function createStudio(canvas) {
   scene.environment = pmrem.fromScene(env, 0.03).texture;
   scene.environmentIntensity = 0.3;
 
-  const makeLight = (intensity, color, size) => {
+  const makeLight = (intensity, color) => {
     const l = new THREE.DirectionalLight(color, intensity);
     l.castShadow = true;
-    l.shadow.mapSize.set(size, size);
+    l.shadow.autoUpdate = false;
     Object.assign(l.shadow.camera, { left: -LIT, right: LIT, top: LIT, bottom: -LIT, near: 10, far: 1000 });
     l.shadow.normalBias = 0.25;
     l.shadow.bias = -0.0002;
@@ -74,8 +78,8 @@ export function createStudio(canvas) {
     scene.add(l, l.target);
     return l;
   };
-  const key = makeLight(2.5, '#fff4e6', 4096);
-  const dome = Array.from({ length: DOME }, () => makeLight(1.35 / DOME, '#eaf1ff', 1536));
+  const key = makeLight(2.5, '#fff4e6');
+  const dome = Array.from({ length: DOME }, () => makeLight(1.35 / DOME, '#eaf1ff'));
 
   const placeLights = (n) => {
     // Key: a large softbox, front left and above.
@@ -89,7 +93,37 @@ export function createStudio(canvas) {
       const s = Math.sqrt(1 - up * up);
       l.position.set(LIT_X + Math.cos(t) * s * 400, 90 + up * 400, Math.sin(t) * s * 400);
     });
-    renderer.shadowMap.needsUpdate = true;
+  };
+
+  // Two sets of shadow maps. Turning the camera changes no shadows, so the quick
+  // set is redrawn only when something in the scene has moved.
+  const lights = [key, ...dome];
+  const mapSet = (...sizes) => lights.map((l, i) => ({ map: null, matrix: new THREE.Matrix4(), size: sizes[Math.min(i, 1)] }));
+  const quickMaps = mapSet(2048, 1024);
+  const fineMaps = mapSet(4096, 1536);
+  const stale = new Set(lights.keys()); // quick maps that need drawing again
+  let inUse = null;
+  const useMaps = (set) => {
+    if (inUse === set) return;
+    lights.forEach((l, i) => {
+      if (inUse) {
+        inUse[i].map = l.shadow.map;
+        inUse[i].matrix.copy(l.shadow.matrix);
+      }
+      l.shadow.map = set[i].map;
+      l.shadow.matrix.copy(set[i].matrix);
+      l.shadow.mapSize.setScalar(set[i].size);
+    });
+    inUse = set;
+  };
+  const castShadows = (which) => {
+    for (const i of which) lights[i].shadow.needsUpdate = true;
+    if (which.length) renderer.shadowMap.needsUpdate = true;
+  };
+  const fineLight = (k) => {
+    useMaps(fineMaps);
+    placeLights(k);
+    castShadows([...lights.keys()]);
   };
 
   // Floor that fades into the backdrop.
@@ -110,7 +144,8 @@ export function createStudio(canvas) {
 
   // Averaging buffers
   const opts = { type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false };
-  const shot = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
+  const shot = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
+  const fast = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
   let sumA = new THREE.WebGLRenderTarget(4, 4, opts);
   let sumB = new THREE.WebGLRenderTarget(4, 4, opts);
   const quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -123,15 +158,16 @@ export function createStudio(canvas) {
     depthWrite: false,
   });
   const outMat = new THREE.ShaderMaterial({
-    uniforms: { a: { value: null }, cut: { value: 0 } },
+    uniforms: { a: { value: null }, b: { value: fast.texture }, fade: { value: 1 }, cut: { value: 0 } },
     vertexShader,
-    fragmentShader: `varying vec2 vUv; uniform sampler2D a; uniform float cut;
+    fragmentShader: `varying vec2 vUv; uniform sampler2D a, b; uniform float cut, fade;
       float n(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       void main(){
         vec2 c = vUv - .5;
         // Colours pass through unchanged so clothes match what was picked;
         // only bright highlights are compressed.
-        vec4 s = texture2D(a, vUv);
+        vec4 s = fade <= 0. ? texture2D(b, vUv) : texture2D(a, vUv);
+        if (fade > 0. && fade < 1.) s = mix(texture2D(b, vUv), s, fade);
         // Cut-outs have see-through edges: work on the true colour underneath.
         float cover = clamp(s.a, 0., 1.);
         vec3 v = cover > .001 ? s.rgb / cover * (1.12 - (cut > .5 ? .02 : dot(c, c) * .34)) : vec3(0.);
@@ -161,8 +197,32 @@ export function createStudio(canvas) {
   let h = 0;
   let glide = null;
   const frames = new Set();
-  const invalidate = () => { n = 0; };
-  controls.addEventListener('change', invalidate);
+  // Something only the camera did, and something that moved in the scene.
+  let movedAt = 0;
+  const moved = () => {
+    n = 0;
+    movedAt = performance.now();
+  };
+  const invalidate = () => {
+    moved();
+    for (const i of lights.keys()) stale.add(i);
+  };
+  controls.addEventListener('change', moved);
+
+  // Quick frames shrink if this computer struggles to keep up.
+  let scale = 1;
+  let late = 0;
+  const sizeFast = () => {
+    const fit = Math.min(1, Math.sqrt(QUICK / (w * h))) * scale;
+    fast.setSize(Math.max(2, Math.round(w * fit)), Math.max(2, Math.round(h * fit)));
+  };
+  const keepUp = (gap) => {
+    late = gap > 24 && gap < 400 ? late + 1 : Math.max(0, late - 1);
+    if (late < 8 || scale < 0.6) return;
+    scale *= 0.84;
+    late = 0;
+    sizeFast();
+  };
 
   const resize = () => {
     const box = canvas.parentElement.getBoundingClientRect();
@@ -171,9 +231,10 @@ export function createStudio(canvas) {
     renderer.setSize(box.width, box.height, false);
     [w, h] = [canvas.width, canvas.height];
     [shot, sumA, sumB].forEach((t) => t.setSize(w, h));
+    sizeFast();
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    invalidate();
+    moved();
   };
   const watch = new ResizeObserver(resize);
   watch.observe(canvas.parentElement);
@@ -207,12 +268,12 @@ export function createStudio(canvas) {
 
   // Take sample n of a view: a window (x, y, ow, oh) of a full image fw by fh.
   const expose = (fw, fh, x, y, ow, oh) => {
-    placeLights(n);
-    const [jx, jy] = n > 0 ? [halton(n, 2) - 0.5, halton(n, 3) - 0.5] : [0, 0];
+    fineLight(n);
+    const [jx, jy] = [halton(n, 2) - 0.5, halton(n, 3) - 0.5];
     view(fw, fh, x + jx, y + jy, ow, oh);
     home.copy(camera.position);
     facing.copy(camera.quaternion);
-    if (lens.blur && n > 0) {
+    if (lens.blur) {
       camera.getWorldDirection(ahead);
       across.setFromMatrixColumn(camera.matrixWorld, 0);
       upward.setFromMatrixColumn(camera.matrixWorld, 1);
@@ -232,11 +293,30 @@ export function createStudio(canvas) {
     camera.updateMatrixWorld();
     mixMat.uniforms.a.value = sumA.texture;
     mixMat.uniforms.b.value = shot.texture;
-    // The first, harsher frame is dropped from the average.
-    mixMat.uniforms.w.value = n < 2 ? 1 : 1 / n;
+    mixMat.uniforms.w.value = 1 / n;
     pass(mixMat, sumB);
     [sumA, sumB] = [sumB, sumA];
     n++;
+  };
+
+  // One frame to keep up with movement.
+  const quick = () => {
+    const fresh = !quickMaps[0].map && inUse !== quickMaps;
+    useMaps(quickMaps);
+    placeLights(0);
+    // The main light keeps pace; the soft fill lights take turns.
+    const due = fresh ? [...stale] : [...stale].filter((i, k, all) => i === 0 || i === all.find((j) => j > 0));
+    castShadows(due);
+    due.forEach((i) => stale.delete(i));
+    view();
+    renderer.setRenderTarget(fast);
+    renderer.render(scene, camera);
+    n = 1;
+  };
+  const present = (fade) => {
+    outMat.uniforms.fade.value = fade;
+    outMat.uniforms.a.value = sumA.texture;
+    pass(outMat, null);
   };
 
   let footer = 92;
@@ -266,7 +346,7 @@ export function createStudio(canvas) {
       }
       hide.forEach((o) => { o.visible = false; });
       outMat.uniforms.cut.value = cutout ? 1 : 0;
-      n = 0;
+      n = 1;
       let breath = performance.now();
       while (n < samples) {
         expose(canvas.parentElement.clientWidth * k, canvas.parentElement.clientHeight * k, f.x * k, f.y * k, ow, oh);
@@ -276,8 +356,7 @@ export function createStudio(canvas) {
           breath = performance.now();
         }
       }
-      outMat.uniforms.a.value = sumA.texture;
-      pass(outMat, null);
+      present(1);
       return await new Promise((done, fail) => canvas.toBlob((b) => (b ? done(b) : fail(new Error('The picture could not be made.'))), 'image/png'));
     } finally {
       scene.background = backdrop;
@@ -315,7 +394,7 @@ export function createStudio(canvas) {
       scene.background = null;
       const stop = performance.now() + 14;
       do {
-        placeLights(k);
+        fineLight(k);
         cam.setViewOffset(width, height, halton(k, 2) - 0.5, halton(k, 3) - 0.5, width, height);
         renderer.setRenderTarget(own);
         renderer.render(scene, cam);
@@ -366,11 +445,13 @@ export function createStudio(canvas) {
   const pick = (fx, fy) => rayAt(fx, fy).intersectObjects(scene.children, true).find((q) => q.object !== floor && shownAll(q.object)) ?? null;
 
   let last = performance.now();
+  let flowing = false;
   const frame = (now = performance.now()) => {
-    const dt = Math.min(0.05, (now - last) / 1000);
+    const gap = now - last;
+    const dt = Math.min(0.05, gap / 1000);
     last = now;
     if (glide) {
-      glide.t = Math.min(1, glide.t + dt / 0.9);
+      glide.t = Math.min(1, glide.t + dt / 0.75);
       const e = glide.t < 0.5 ? 4 * glide.t ** 3 : 1 - (2 - 2 * glide.t) ** 3 / 2;
       const { from: a, to: b } = glide;
       const mix = (p, q) => p + (q - p) * e;
@@ -378,15 +459,25 @@ export function createStudio(canvas) {
       shift.x = mix(a.x, b.x);
       shift.y = mix(a.y, b.y);
       camera.position.setFromSphericalCoords(mix(a.r, b.r), mix(a.phi, b.phi), mix(a.theta, b.theta)).add(controls.target);
-      invalidate();
+      moved();
       if (glide.t === 1) glide = null;
     }
     controls.update();
     frames.forEach((f) => f(camera, dt));
-    if (n >= (lens.blur ? SAMPLES * 2 : SAMPLES) || !w || shooting) return;
+    if (!w || shooting) return;
+    if (!n) {
+      if (flowing) keepUp(gap);
+      flowing = true;
+      quick();
+      return present(0);
+    }
+    flowing = false;
+    const all = lens.blur ? SAMPLES * 2 : SAMPLES;
+    // A short wait, so a pause in a drag doesn't set off the slow frames.
+    if (n > all || now - movedAt < PAUSE) return;
     expose(w, h, 0, 0, w, h);
-    outMat.uniforms.a.value = sumA.texture;
-    pass(outMat, null);
+    const t = Math.min(1, (n - 1) / FADE);
+    present(t * t * (3 - 2 * t));
   };
   renderer.setAnimationLoop(frame);
 
@@ -405,14 +496,14 @@ export function createStudio(canvas) {
     set footer(px) { footer = px; },
     setLens(next) {
       Object.assign(lens, next);
-      invalidate();
+      moved();
     },
     get samples() { return n; },
     onFrame(f) { frames.add(f); },
     setBackdrop(c) {
       scene.background.set(c);
       floorMat.color.set(c);
-      invalidate();
+      moved();
     },
   };
 }
