@@ -8,14 +8,14 @@ const NAMED = [
 export const GROUPS = { White: '#f1efe9', Black: '#1d1d1f', Grey: '#8d8f92', Blue: '#2f4d80', Green: '#5a7350', Yellow: '#dcb23c', Orange: '#c0622f', Red: '#a92f34', Pink: '#dc8ba2', Purple: '#76579c', Brown: '#8a6846' };
 
 // Compare in Oklab, where equal distances look equally different.
-const lab = (hex) => {
+export const oklab = (hex) => {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
   const [l, m, s] = [0.4122 * r + 0.5363 * g + 0.0515 * b, 0.2119 * r + 0.6807 * g + 0.1074 * b, 0.0883 * r + 0.2817 * g + 0.63 * b].map(Math.cbrt);
   return [0.2105 * l + 0.7936 * m - 0.0041 * s, 1.978 * l - 2.4286 * m + 0.4506 * s, 0.0259 * l + 0.7828 * m - 0.8087 * s];
 };
-const known = NAMED.map(([name, group, hex]) => ({ name, group, at: lab(hex) }));
+const known = NAMED.map(([name, group, hex]) => ({ name, group, at: oklab(hex) }));
 export function nameColour(hex) {
-  const [l, a, b] = lab(hex);
+  const [l, a, b] = oklab(hex);
   let best = known[0];
   let near = Infinity;
   for (const k of known) {

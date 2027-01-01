@@ -96,6 +96,27 @@ const shaper = createShaper(
     else if (['Getting dressed', 'Settling the fabric'].includes(status.textContent)) status.textContent = '';
   }
 );
+// A turn on the spot while the clothes change.
+const turntable = (() => {
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  let t = 1;
+  const waiting = [];
+  const set = (a) => {
+    for (const p of [...mannequin.parts, ...Object.values(views).flatMap((v) => v.parts)]) p.rotation.y = a;
+    studio.invalidate();
+  };
+  studio.onFrame((_, dt) => {
+    if (t >= 1) return;
+    t = Math.min(1, t + dt / 1.1);
+    const e = t < 0.5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2;
+    set(t === 1 ? 0 : e * Math.PI * 2);
+    if (t === 1) waiting.splice(0).forEach((f) => f());
+  });
+  return {
+    start() { if (!calm.matches && t >= 1) t = 0; },
+    done: () => (t >= 1 ? Promise.resolve() : new Promise((f) => waiting.push(f))),
+  };
+})();
 const wornNow = () => SLOTS.filter((g) => state[g].worn);
 const reshape = (now) => {
   closet.settled(false);
@@ -143,6 +164,12 @@ const travel = (from, to) => {
 $('undo').addEventListener('click', () => travel(past, future));
 $('redo').addEventListener('click', () => travel(future, past));
 addEventListener('keydown', (e) => {
+  if (e.key.toLowerCase() !== 's' || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName) && e.target.type !== 'range') return;
+  if (!['home', 'outfit'].includes(rooms.now) || document.querySelector('dialog[open]')) return;
+  closet.deal();
+});
+addEventListener('keydown', (e) => {
   if (!(e.ctrlKey || e.metaKey) || ['number', 'text'].includes(e.target.type)) return;
   const k = e.key.toLowerCase();
   if (k !== 'z' && k !== 'y') return;
@@ -186,6 +213,8 @@ const closet = createCloset({
     paint();
     save();
   },
+  spin: () => turntable.start(),
+  turned: () => turntable.done(),
   setBody(body) {
     for (const k of Object.keys(DEFAULTS)) state.body[k] = inRange(body?.[k], k === 'type' ? { min: 0, max: 1 } : MEASURES[k], state.body[k]);
     commit();

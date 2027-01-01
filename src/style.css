@@ -278,3 +278,43 @@ body:not([data-view="editor"]) #foot { display: none; }
   #corner { right: 10px; top: 10px; }
   #ref { right: 10px; top: 10px; }
 }
+
+/* Shuffle */
+#shuffler { display: grid; gap: 10px; padding-bottom: 14px; margin-bottom: 8px; border-bottom: 1px solid rgb(0 0 0 / .12); }
+#shuffler .note { min-height: 0; margin: 0; }
+#shuffler .note:empty { display: none; }
+#shuffle { min-height: 52px; font-size: 18px; background: var(--tape); color: var(--ink); border-color: var(--ink); }
+#shuffle:hover { background: var(--ink); color: #fff; }
+#schemes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.scheme { min-height: 38px; padding: 3px; border: 1px solid transparent; border-radius: 4px; background: none; font-weight: 500; }
+.scheme > span { padding: 0 9px; }
+.scheme:hover { border-color: var(--ink); }
+.scheme[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.scheme i { display: flex; height: 28px; border-radius: 2px; overflow: hidden; }
+.scheme i b { width: 18px; }
+.linky { border: 0; background: none; padding: 0 6px; min-height: 38px; text-decoration: underline; text-underline-offset: 3px; }
+.linky:hover { text-decoration-thickness: 2px; }
+
+/* Palettes */
+#palettes { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 36px 28px; margin-top: 20px; }
+.strip { display: flex; height: 150px; border-radius: 4px; overflow: hidden; }
+.bandbox { position: relative; flex: 1; transition: flex .2s; }
+.bandbox:is(:hover, :focus-within) { flex: 1.5; }
+.band { display: block; height: 100%; cursor: pointer; }
+.band input { width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.band:focus-within { outline: 3px solid var(--ink); outline-offset: -3px; }
+.off { position: absolute; top: 6px; right: 6px; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: rgb(255 255 255 / .85); font-size: 18px; line-height: 1; opacity: 0; }
+.bandbox:is(:hover, :focus-within) .off { opacity: 1; }
+@media (hover: none) { .off { opacity: 1; } }
+.palname input { width: 100%; height: 40px; margin-top: 8px; padding: 0 6px; border: 1px solid transparent; border-radius: 3px; background: none; font-size: 18px; font-weight: 600; }
+.palname input::placeholder { color: var(--ink); }
+.palname input:is(:hover, :focus) { border-color: var(--ink); background: #fff; }
+#palettes .note { min-height: 0; margin: 2px 6px 8px; }
+.matches { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 6px 12px; }
+.matches button { padding: 0; border: 0; border-radius: 3px; background: none; }
+.matches canvas { display: block; width: 48px; height: 48px; border-radius: 3px; background: color-mix(in srgb, var(--dye) 14%, #fff); }
+.matches button:hover canvas { box-shadow: 0 0 0 2px var(--ink); }
+#palettes .row { flex-wrap: wrap; gap: 6px; }
+#palettes .row button:not(.go) { min-height: 44px; padding: 0 12px; border: 1px solid var(--ink); border-radius: 4px; background: none; font-weight: 500; }
+#palettes .row button:not(.go):hover, .plainbox:hover:enabled { background: var(--tape); }
+.plainbox:disabled { opacity: .5; cursor: default; }
