@@ -68,6 +68,7 @@
           <div class="big" role="group" aria-label="Show">
             <button type="button" id="show-clothes" aria-pressed="true">Clothes</button>
             <button type="button" id="show-outfits" aria-pressed="false">Outfits</button>
+            <button type="button" id="show-colours" aria-pressed="false">Palettes</button>
           </div>
           <div id="filters">
             <div id="kinds" role="group" aria-label="Type"></div>
@@ -84,6 +85,11 @@
           <p class="blank" id="nooutfits" hidden>No outfits yet. Click the mannequin to put one together, then save it.</p>
           <ul class="shelf looks" id="looks"></ul>
         </div>
+        <div id="colours" hidden>
+          <div class="row"><button type="button" id="newpalette" class="plainbox">New palette</button><button type="button" id="outfitpalette" class="plainbox">Palette from this outfit</button></div>
+          <p class="blank" id="nopalettes" hidden>No palettes yet. Choose some colours you like together, and shuffle will build outfits from them.</p>
+          <ul id="palettes"></ul>
+        </div>
         <div class="backup">
           <p class="note">Your closet lives in this browser. Back it up to keep it safe or move it to another computer.</p>
           <div class="row"><button type="button" id="backup">Back up</button><label class="file"><input type="file" id="restore" accept=".json,application/json">Restore</label></div>
@@ -92,6 +98,12 @@
     </section>
 
     <section id="panel-outfit" class="body" hidden>
+      <div id="shuffler">
+        <div id="moods" class="tabsrow" role="group" aria-label="Mood"></div>
+        <div id="schemes" role="group" aria-label="Palette"></div>
+        <button type="button" id="shuffle" class="go" title="Or press S">Shuffle</button>
+        <p class="note" id="shufflenote" role="status"></p>
+      </div>
       <ol id="worn"></ol>
       <p class="blank" id="bare" hidden>The mannequin isn’t wearing anything. Pick something from your closet below.</p>
       <div class="keep" id="keepoutfit">

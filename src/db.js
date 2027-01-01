@@ -1,11 +1,11 @@
 // A small store in this browser. Without one (private windows, blocked
 // storage) everything still works, but lasts only until the page closes.
-const STORES = ['images', 'items', 'outfits'];
+const STORES = ['images', 'items', 'outfits', 'palettes'];
 let opening = null;
 const open = () =>
   (opening ??= new Promise((done) => {
     try {
-      const q = indexedDB.open('closet-images', 2);
+      const q = indexedDB.open('closet-images', 3);
       q.onupgradeneeded = () => {
         for (const s of STORES) if (!q.result.objectStoreNames.contains(s)) q.result.createObjectStore(s);
       };

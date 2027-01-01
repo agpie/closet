@@ -7,6 +7,8 @@ import { costPerWear, describe, infoForCopy, readGarment, readInfo, sameItem, se
 import { groupOf, kindOf, layerOf, layerOrder, SLOTS } from './garment/order.js';
 import { GARMENTS } from './garment/specs.js';
 import { CATEGORIES, TYPES } from './garment/types.js';
+import { createPalettes, nameOfPalette } from './palettes.js';
+import { MOODS, places, shuffle } from './shuffle.js';
 import { addImage, getImage, imageFromText, imageToText, tidyImages } from './images.js';
 
 const cash = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' });
@@ -18,7 +20,7 @@ const plural = (label) => (/s$/.test(label) ? label : `${label}s`);
 // Every thumbnail is taken on the same mannequin, so the shelf looks consistent.
 const FORM = { type: 0, height: 178, shoulder: 45, slope: 3.5, neck: 38, chest: 98, chestDrop: 20, chestDepth: 1.5, waist: 82, hip: 97, arm: 61, inseam: 81, thigh: 56 };
 
-export function createCloset({ state, fits, studio, painters, say, figure, ghost, make, wear, touch, setBody, edit, visit, onItems }) {
+export function createCloset({ state, fits, studio, painters, say, figure, ghost, make, wear, touch, setBody, edit, visit, onItems, spin, turned }) {
   const items = new Map();
   const outfits = new Map();
   let ready = false;
@@ -343,6 +345,7 @@ export function createCloset({ state, fits, studio, painters, say, figure, ghost
     draw();
     say(`${o.name} is saved. Find it under Outfits in your closet.`);
     await whenSettled();
+    await turned();
     if (!matches(o)) return; // changed before the picture could be taken
     const h = state.body.height;
     const canvas = await studio.snap(figure(), { width: 400, height: 600, box: { min: [-h * 0.24, 0, -20], max: [h * 0.24, h, 20] } });
@@ -360,6 +363,81 @@ export function createCloset({ state, fits, studio, painters, say, figure, ghost
     say(`Added today's wear to ${list.length === 1 ? nameOf(list[0]) : `all ${list.length} pieces`}.`);
     page?.update();
   };
+
+  // ---- Shuffle ----
+  const locks = new Set(); // ids that stay put
+  const SETTINGS = 'closet.shuffle.v1';
+  let plan = { mood: 'Everyday', palette: null };
+  try {
+    const old = JSON.parse(localStorage.getItem(SETTINGS));
+    if (Object.hasOwn(MOODS, old?.mood ?? '')) plan.mood = old.mood;
+    if (typeof old?.palette === 'string') plan.palette = old.palette;
+  } catch { /* start afresh */ }
+  const setPlan = (change) => {
+    plan = { ...plan, ...change };
+    try {
+      localStorage.setItem(SETTINGS, JSON.stringify(plan));
+    } catch { /* private browsing */ }
+    drawShuffler();
+  };
+  const palettes = createPalettes({
+    items: () => new Map([...items].map(([id, r]) => [id, { ...r, name: nameOf(r) }])),
+    thumb: (id, alt) => thumb(id, alt),
+    wornColours: () => wornNow().map((g) => state[g].colour).reverse(),
+    onChange: () => drawShuffler(),
+    onUse(id) {
+      setPlan({ palette: id });
+      visit('outfit');
+      deal();
+    },
+    ask,
+    openItem: (id) => { section('clothes'); openPage(id); },
+  });
+  function drawShuffler() {
+    $('moods').replaceChildren(...Object.keys(MOODS).map((m) => {
+      const b = button(m, () => setPlan({ mood: m }));
+      b.setAttribute('aria-pressed', m === plan.mood);
+      return b;
+    }));
+    if (plan.palette && ready && !palettes.get(plan.palette)) plan.palette = null;
+    const scheme = (id, content, label) => {
+      const b = button('', () => setPlan({ palette: id }), { className: 'scheme', title: label });
+      b.append(content);
+      b.setAttribute('aria-label', label);
+      b.setAttribute('aria-pressed', plan.palette === id);
+      return b;
+    };
+    $('schemes').replaceChildren(
+      scheme(null, el('span', { textContent: 'Any colours' }), 'Any colours that go together'),
+      ...palettes.all().map((p) => scheme(p.id, el('i', {}, ...p.colours.map((c) => el('b', { style: `background:${c}` }))), nameOfPalette(p))),
+      button('New palette', () => { visit('closet'); section('colours'); }, { className: 'linky' })
+    );
+  }
+  const recent = [];
+  const deal = () => {
+    if (!ready) return;
+    const held = wornNow().filter((g) => locks.has(state[g].item));
+    const palette = plan.palette ? palettes.get(plan.palette)?.colours ?? null : null;
+    recent.push(wornNow().map((g) => state[g].item).sort().join());
+    if (recent.length > 12) recent.shift();
+    const r = shuffle({ clothes: [...items.values()], locked: held.map(recordOf).filter(Boolean), mood: plan.mood, palette, recent });
+    if (r.missing) {
+      $('shufflenote').textContent = r.missing === 'choices' ? 'Everything is locked. Unlock a piece to shuffle it.' : `Your closet has no ${plan.mood.toLowerCase()} ${r.missing} yet.`;
+      return;
+    }
+    const went = places(r.picks, held);
+    const thin = Object.keys(went).concat(held).filter((g) => groupOf(g) === 'top').sort((a, b) => layerOf(a, state[a]) - layerOf(b, state[b]))[0];
+    wear(Object.fromEntries(SLOTS.filter((g) => !held.includes(g)).map((g) => {
+      const q = went[g];
+      return [g, q ? { fit: q.fit, item: { ...readGarment(q.kind, q.spec), worn: true, tucked: r.tuck && g === thin, item: q.id } } : null];
+    })));
+    $('shufflenote').textContent = r.absent?.length ? `Nothing ${r.absent.map((c) => nameColour(c).name.toLowerCase()).join(' or ')} in your closet worked with this.` : '';
+    spin();
+    // The new pieces drop into the list one after another.
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+      [...wornList.children].filter((li) => !held.includes(li.id.slice(5))).forEach((li, i) => li.animate([{ transform: 'translateY(-26px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 320, delay: i * 70, easing: 'cubic-bezier(.2,.9,.3,1)', fill: 'backwards' }));
+  };
+  $('shuffle').addEventListener('click', deal);
 
   // ---- What the mannequin has on ----
   const wornList = $('worn');
@@ -406,7 +484,7 @@ export function createCloset({ state, fits, studio, painters, say, figure, ghost
       const r = recordOf(g);
       const acts = el('div', { className: 'acts' });
       if (groupOf(g) === 'top' && state.trousers.worn) {
-        const t = button('Tuck in', () => {
+        const t = button('Tuck', () => {
           const tuck = !state[g].tucked;
           // Whatever is underneath goes in too, and untucking frees what is on top.
           const tops = worn.filter((k) => groupOf(k) === 'top');
@@ -416,7 +494,14 @@ export function createCloset({ state, fits, studio, painters, say, figure, ghost
         t.setAttribute('aria-pressed', !!state[g].tucked);
         acts.append(t);
       }
-      acts.append(button('Edit', () => edit(r.id, 'outfit')), button('Take off', () => wear({ [g]: null })));
+      const lock = button(locks.has(r.id) ? 'Locked' : 'Lock', () => {
+        if (!locks.delete(r.id)) locks.add(r.id);
+        rackKey = '';
+        drawOutfit();
+        $(`worn-${g}`)?.querySelector('.lock')?.focus({ preventScroll: true });
+      }, { className: 'lock', title: 'Keep this when you shuffle' });
+      lock.setAttribute('aria-pressed', locks.has(r.id));
+      acts.append(lock, button('Edit', () => edit(r.id, 'outfit')), button('Take off', () => wear({ [g]: null })));
       const row = el('li', { id: `worn-${g}` }, thumb(r.thumb, ''), el('div', {}, el('b', { textContent: nameOf(r) }), el('small', { textContent: `${r.spec.fabric}, ${r.fit.toLowerCase()}` }), acts));
       const stack = worn.filter((k) => groupOf(k) === groupOf(g));
       if (stack.length > 1) {
@@ -490,7 +575,7 @@ export function createCloset({ state, fits, studio, painters, say, figure, ghost
     shelf.replaceChildren(...some.map(itemCard));
     looksList.replaceChildren(...[...outfits.values()].sort((a, b) => b.made - a.made).map(outfitCard));
     $('empty').hidden = !ready || all.length > 0;
-    $('filters').hidden = all.length < 2 || !$('outfits').hidden;
+    $('filters').hidden = all.length < 2 || $('clothes').hidden;
     $('noneleft').hidden = !all.length || some.length > 0;
     $('nooutfits').hidden = !ready || outfits.size > 0;
     const chip = (text, on, act) => {
@@ -514,13 +599,15 @@ export function createCloset({ state, fits, studio, painters, say, figure, ghost
     page?.update();
   }
 
-  const section = (name) => {
-    for (const k of ['clothes', 'outfits']) {
+  function section(name) {
+    for (const k of ['clothes', 'outfits', 'colours']) {
       $(k).hidden = k !== name;
       $(`show-${k}`).setAttribute('aria-pressed', k === name);
     }
+    if (name === 'colours') palettes.draw();
     draw();
-  };
+  }
+  $('show-colours').addEventListener('click', () => section('colours'));
   $('show-clothes').addEventListener('click', () => section('clothes'));
   $('show-outfits').addEventListener('click', () => section('outfits'));
 
@@ -534,7 +621,7 @@ export function createCloset({ state, fits, studio, painters, say, figure, ghost
       const text = await imageToText(id);
       if (text) images[id] = text;
     }
-    const blob = new Blob([JSON.stringify({ app: 'closet', version: 1, body: state.body, items: its, outfits: outs, images })], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify({ app: 'closet', version: 1, body: state.body, items: its, outfits: outs, palettes: palettes.all(), images })], { type: 'application/json' });
     if (!(await saveFile(blob, `closet-${today()}.json`))) say('Files cannot be saved from this view. Open the live site to back up.');
   };
   const restore = async (file) => {
@@ -563,6 +650,7 @@ export function createCloset({ state, fits, studio, painters, say, figure, ghost
       if (!r.thumb) photograph(r);
     }
     for (const o of outs) await keep('outfits', o);
+    await palettes.merge(data.palettes);
     if (data.body && JSON.stringify(data.body) !== JSON.stringify(state.body) && (await ask("Use the backup's body measurements too?", ['Use them']))) setBody(data.body);
     onItems({ all: [...items.values()] });
     draw();
@@ -581,6 +669,8 @@ export function createCloset({ state, fits, studio, painters, say, figure, ghost
     for (const r of await db.all('items')) if (Object.hasOwn(GARMENTS, r?.kind ?? '')) items.set(r.id, { ...r, spec: readGarment(r.kind, r.spec), info: readInfo(r.info) });
     for (const o of await db.all('outfits')) if (o?.items) outfits.set(o.id, o);
     ready = true;
+    await palettes.load();
+    drawShuffler();
     // Everything worn belongs in the closet, including what you first arrive to.
     for (const g of SLOTS) if (state[g].worn && changed(g)) {
       const record = recordOf(g);
@@ -606,6 +696,7 @@ export function createCloset({ state, fits, studio, painters, say, figure, ghost
     openPage,
     closePage,
     putOn,
+    deal,
     get paged() { return page?.id ?? null; },
     settled(done) {
       still = done;
