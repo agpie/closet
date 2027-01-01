@@ -9,7 +9,8 @@ import { GARMENTS } from './garment/specs.js';
 import { CATEGORIES, TYPES } from './garment/types.js';
 import { createPalettes, nameOfPalette } from './palettes.js';
 import { MOODS, places, shuffle } from './shuffle.js';
-import { addImage, getImage, imageFromText, imageToText, tidyImages } from './images.js';
+import { createLookbook } from './lookbook.js';
+import { addImage, addPhoto, getImage, imageFromText, imageToText, tidyImages } from './images.js';
 
 const cash = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' });
 const dayOf = (d) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((v) => String(v).padStart(2, '0')).join('-');
@@ -20,7 +21,7 @@ const plural = (label) => (/s$/.test(label) ? label : `${label}s`);
 // Every thumbnail is taken on the same mannequin, so the shelf looks consistent.
 const FORM = { type: 0, height: 178, shoulder: 45, slope: 3.5, neck: 38, chest: 98, chestDrop: 20, chestDepth: 1.5, waist: 82, hip: 97, arm: 61, inseam: 81, thigh: 56 };
 
-export function createCloset({ state, fits, studio, painters, say, figure, ghost, make, wear, touch, setBody, edit, visit, onItems, spin, turned }) {
+export function createCloset({ state, fits, studio, painters, say, figure, ghost, make, wear, touch, setBody, edit, visit, onItems, spin, turned, ghostBody }) {
   const items = new Map();
   const outfits = new Map();
   let ready = false;
@@ -91,6 +92,7 @@ export function createCloset({ state, fits, studio, painters, say, figure, ghost
     onItems({ put: record });
     draw();
     if (looks || !record.thumb) photograph(record);
+    if (looks && old) lookbook.outdate(record.id);
     return record;
   };
   const nameOf = (r) => r.spec.name || describe(r.spec);
@@ -116,7 +118,6 @@ export function createCloset({ state, fits, studio, painters, say, figure, ghost
 
   // ---- Shelves ----
   const shelf = $('shelf');
-  const looksList = $('looks');
   const slotOf = (r) => SLOTS.find((g) => state[g].worn && state[g].item === r.id);
   const isWorn = (r) => !!slotOf(r);
   const wornNow = () => layerOrder(Object.fromEntries(SLOTS.filter((g) => state[g].worn).map((g) => [g, state[g]]))).order;
@@ -179,7 +180,7 @@ export function createCloset({ state, fits, studio, painters, say, figure, ghost
   };
   const deleteItem = async (r) => {
     const used = outfitsWith(r.id).length;
-    const sure = await ask(`Delete ${nameOf(r)}?${used ? ` It will also come out of ${used} ${used === 1 ? 'outfit' : 'outfits'}.` : ''} This can't be undone.`, ['Delete']);
+    const sure = await ask(`Delete ${nameOf(r)}?${used ? ` It will also come out of ${used} ${used === 1 ? 'look' : 'looks'} in your lookbook.` : ''} This can't be undone.`, ['Delete']);
     if (!sure) return;
     if (isWorn(r)) wear({ [slotOf(r)]: null });
     await forget('items', r.id);
@@ -187,7 +188,7 @@ export function createCloset({ state, fits, studio, painters, say, figure, ghost
     for (const o of outfits.values()) {
       const left = Object.fromEntries(Object.entries(o.items).filter(([, v]) => v.id !== r.id));
       if (Object.keys(left).length === Object.keys(o.items).length) continue;
-      if (Object.keys(left).length) await keep('outfits', { ...o, items: left });
+      if (Object.keys(left).length) await keep('outfits', { ...o, items: left, shot: 0 });
       else await forget('outfits', o.id);
     }
     closePage();
@@ -258,7 +259,8 @@ export function createCloset({ state, fits, studio, painters, say, figure, ghost
     const on = button('', () => putOn(items.get(id)));
     const looks = el('dl', {});
     const sizes = el('dl', {});
-    const used = el('p', {});
+    const used = el('div', { className: 'minis' });
+    let inLooks = null;
     let pictured = null;
     const update = () => {
       const now = items.get(id);
@@ -285,8 +287,12 @@ export function createCloset({ state, fits, studio, painters, say, figure, ghost
       sizes.replaceChildren(...Object.entries(spec.measures)
         .filter(([k, m]) => now.spec[k] > 0 && Object.entries(m.only ?? {}).every(([q, v]) => now.spec[q] === v))
         .map(([k, m]) => row(m.label, cm(now.spec[k]))));
-      const names = outfitsWith(id).map((o) => o.name);
-      used.textContent = names.length ? names.join(', ') : 'Not in any outfits yet.';
+      const shown = outfitsWith(id).map((o) => [o.id, o.thumb]).join();
+      if (shown !== inLooks) {
+        inLooks = shown;
+        const minis = lookbook.within(id, (o) => { section('outfits'); closePage(); lookbook.show(o); });
+        used.replaceChildren(...(minis.length ? minis : ['Not in any yet.']));
+      }
     };
     const back = button('Back to closet', () => {
       closePage();
@@ -306,7 +312,7 @@ export function createCloset({ state, fits, studio, painters, say, figure, ghost
         el('div', {}, title,
           el('div', { className: 'wears' }, count, unit, wore), last,
           fields, each,
-          el('h3', { textContent: 'Outfits' }), used),
+          el('h3', { textContent: 'In your lookbook' }), used),
         el('div', {},
           el('h3', { textContent: 'Look' }), looks,
           el('h3', { textContent: 'Dimensions, laid flat' }), sizes))
@@ -330,33 +336,59 @@ export function createCloset({ state, fits, studio, painters, say, figure, ghost
   let onSettled = [];
   let still = true;
   const whenSettled = () => (still ? Promise.resolve() : new Promise((done) => onSettled.push(done)));
-  const same = () => [...outfits.values()].find(matches);
-  const outfitName = $('outfitname');
-  const nextName = () => {
-    let n = outfits.size + 1;
-    while ([...outfits.values()].some((o) => o.name === `Outfit ${n}`)) n++;
-    return `Outfit ${n}`;
-  };
-  const saveOutfit = async () => {
-    const worn = wornNow();
-    if (!worn.length) return;
-    const o = { id: newId(), name: outfitName.value.trim() || nextName(), items: Object.fromEntries(worn.map((g) => [g, { id: state[g].item, tucked: !!state[g].tucked, ...(state[g].layer !== undefined && { layer: state[g].layer }) }])), thumb: null, made: Date.now() };
-    await keep('outfits', o);
-    draw();
-    say(`${o.name} is saved. Find it under Outfits in your closet.`);
+  const isPart = (v) => ({ id: v.item, tucked: !!v.tucked, ...(v.layer !== undefined && { layer: v.layer }) });
+  // A studio picture of a look. The mannequin itself poses if it is wearing it,
+  // otherwise a stand-in dresses behind the scenes.
+  const takePicture = async (o) => {
+    const h = state.body.height;
+    const frame = { width: 600, height: 900, backdrop: true, box: { min: [-h * 0.24, -h * 0.04, -20], max: [h * 0.24, h * 1.05, 20] } };
     await whenSettled();
     await turned();
-    if (!matches(o)) return; // changed before the picture could be taken
-    const h = state.body.height;
-    const canvas = await studio.snap(figure(), { width: 400, height: 600, box: { min: [-h * 0.24, 0, -20], max: [h * 0.24, h, 20] } });
-    if (outfits.has(o.id)) await keep('outfits', { ...outfits.get(o.id), thumb: await addImage(canvas) });
-    draw();
+    if (matches(o)) return addPhoto(await studio.snap(figure(), frame));
+    const clothes = {};
+    for (const [g, v] of Object.entries(o.items)) if (items.has(v.id)) clothes[g] = { ...readGarment(kindOf(g), items.get(v.id).spec), ...v };
+    return (queue = queue.catch(() => {}).then(async () => {
+      const shape = await make(state.body, clothes);
+      const body = ghostBody();
+      body.set(shape);
+      const views = Object.keys(clothes).map((g) => [g, (ghosts[`look ${g}`] ??= ghost(kindOf(g)))]);
+      for (const [g, v] of views) {
+        v.set(shape.garments[g]);
+        v.dress(clothes[g]);
+      }
+      const parts = [...body.parts, ...views.flatMap(([, v]) => v.parts)];
+      parts.forEach((p) => { p.visible = false; });
+      await Promise.all(views.map(([g, v]) => v.decorate(clothes[g].art)));
+      const canvas = await studio.snap(parts, frame);
+      views.forEach(([, v]) => v.set(null));
+      return addPhoto(canvas);
+    }));
   };
-  outfitName.addEventListener('change', async () => {
-    const o = same();
-    if (!o) return;
-    await keep('outfits', { ...o, name: outfitName.value.trim() || o.name });
-    draw();
+  const wearLook = (o) => {
+    wear(Object.fromEntries(SLOTS.map((g) => {
+      const v = o.items[g];
+      const r = items.get(v?.id);
+      return [g, r ? { fit: r.fit, item: { ...readGarment(r.kind, r.spec), worn: true, tucked: v.tucked, item: r.id, ...(v.layer !== undefined && { layer: v.layer }) } } : null];
+    })));
+    visit('outfit');
+  };
+  const lookbook = createLookbook({
+    outfits,
+    items,
+    nameOf,
+    thumb: (id, alt) => thumb(id, alt),
+    orderOf: (o) => layerOrder(o.items).order.map((g) => o.items[g]),
+    matches,
+    keep: (o) => keep('outfits', o),
+    forget: (id) => forget('outfits', id),
+    takePicture,
+    wearLook,
+    openItem: (id) => { lookbook.close(); section('clothes'); openPage(id); },
+    ask,
+    say,
+    newId,
+    current: () => (wornNow().length ? Object.fromEntries(wornNow().map((g) => [g, isPart(state[g])])) : null),
+    onChange: () => draw(),
   });
   const logWear = async (list) => {
     for (const r of list) await keep('items', { ...items.get(r.id), info: wornOnDay(readInfo(items.get(r.id).info), today()) });
@@ -515,42 +547,12 @@ export function createCloset({ state, fits, studio, painters, say, figure, ghost
       return row;
     }));
     $('bare').hidden = worn.length > 0;
-    $('keepoutfit').hidden = !worn.length;
-    const o = same();
-    outfitName.placeholder = nextName();
-    if (document.activeElement !== outfitName || o) outfitName.value = o?.name ?? '';
-    $('saveoutfit').textContent = o ? 'Saved' : 'Save outfit';
-    $('saveoutfit').disabled = !!o;
+    $('woreoutfit').hidden = !worn.length;
+    lookbook.mark();
     drawRack();
   };
   painters.add(drawOutfit);
   $('woreoutfit').addEventListener('click', () => logWear(wornNow().map(recordOf).filter(Boolean)));
-  const outfitCards = new Map();
-  const outfitCard = (o) => {
-    const on = el('button', { type: 'button', className: 'pick tall' });
-    on.append(thumb(o.thumb, `Wear ${o.name}`));
-    if (!o.thumb) on.classList.add('waiting');
-    on.addEventListener('click', () => {
-      const now = outfits.get(o.id);
-      wear(Object.fromEntries(SLOTS.map((g) => {
-        const v = now.items[g];
-        const r = items.get(v?.id);
-        return [g, r ? { fit: r.fit, item: { ...readGarment(r.kind, r.spec), worn: true, tucked: v.tucked, item: r.id, ...(v.layer !== undefined && { layer: v.layer }) } } : null];
-      })));
-      visit('outfit');
-    });
-    const name = el('input', { type: 'text', value: o.name, maxLength: 60, id: `outfit-${o.id}` });
-    name.setAttribute('aria-label', 'Outfit name');
-    name.addEventListener('change', () => keep('outfits', { ...outfits.get(o.id), name: name.value.trim() || o.name }));
-    outfitCards.set(o.id, on);
-    const wore = button('Wore today', () => logWear(Object.values(outfits.get(o.id).items).map((v) => items.get(v.id)).filter(Boolean)));
-    return el('li', {}, on, name, el('div', { className: 'acts' }, wore, button('Delete', async () => {
-      if (!(await ask(`Delete ${outfits.get(o.id).name}? The clothes in it stay in your closet.`, ['Delete']))) return;
-      await forget('outfits', o.id);
-      draw();
-    })));
-  };
-
   // ---- Drawing ----
   const mark = () => {
     for (const [id, b] of cards) {
@@ -559,7 +561,7 @@ export function createCloset({ state, fits, studio, painters, say, figure, ghost
       b.classList.toggle('worn', on);
       b.parentElement.querySelector('.wearit').textContent = on ? 'Take off' : 'Wear';
     }
-    for (const [id, b] of outfitCards) if (outfits.has(id)) b.classList.toggle('worn', matches(outfits.get(id)));
+    lookbook.mark();
   };
   painters.add(mark);
   function draw() {
@@ -571,9 +573,8 @@ export function createCloset({ state, fits, studio, painters, say, figure, ghost
     if (!all.some((r) => r.spec.type === type)) type = null;
     const some = all.filter((r) => (!category || fileOf(r).category === category) && (!type || r.spec.type === type) && (!colour || nameColour(r.spec.colour).group === colour));
     cards.clear();
-    outfitCards.clear();
     shelf.replaceChildren(...some.map(itemCard));
-    looksList.replaceChildren(...[...outfits.values()].sort((a, b) => b.made - a.made).map(outfitCard));
+    lookbook.draw();
     $('empty').hidden = !ready || all.length > 0;
     $('filters').hidden = all.length < 2 || $('clothes').hidden;
     $('noneleft').hidden = !all.length || some.length > 0;
@@ -605,6 +606,8 @@ export function createCloset({ state, fits, studio, painters, say, figure, ghost
       $(`show-${k}`).setAttribute('aria-pressed', k === name);
     }
     if (name === 'colours') palettes.draw();
+    if (name === 'outfits') lookbook.catchUp();
+    else lookbook.close();
     draw();
   }
   $('show-colours').addEventListener('click', () => section('colours'));
@@ -635,7 +638,8 @@ export function createCloset({ state, fits, studio, painters, say, figure, ghost
     const have = new Set([...items.keys(), ...its.map((r) => r.id)]);
     const outs = (Array.isArray(data.outfits) ? data.outfits : []).filter((o) => text(o?.id) && o.items && typeof o.items === 'object').map((o) => ({
       id: o.id,
-      name: String(o.name ?? 'Outfit').slice(0, 60),
+      name: String(o.name ?? '').slice(0, 60),
+      shot: Number.isFinite(o.shot) ? o.shot : 0,
       items: Object.fromEntries(SLOTS.filter((g) => have.has(o.items[g]?.id)).map((g) => [g, { id: o.items[g].id, tucked: o.items[g].tucked === true, ...(Number.isFinite(o.items[g].layer) && { layer: o.items[g].layer }) }])),
       thumb: text(o.thumb) ? o.thumb : null,
       made: Number.isFinite(o.made) ? o.made : Date.now(),
@@ -654,10 +658,9 @@ export function createCloset({ state, fits, studio, painters, say, figure, ghost
     if (data.body && JSON.stringify(data.body) !== JSON.stringify(state.body) && (await ask("Use the backup's body measurements too?", ['Use them']))) setBody(data.body);
     onItems({ all: [...items.values()] });
     draw();
-    say(`Restored ${its.length} ${its.length === 1 ? 'item' : 'items'} and ${outs.length} ${outs.length === 1 ? 'outfit' : 'outfits'}.`);
+    say(`Restored ${its.length} ${its.length === 1 ? 'item' : 'items'} and ${outs.length} ${outs.length === 1 ? 'look' : 'looks'}.`);
   };
 
-  $('saveoutfit').addEventListener('click', saveOutfit);
   $('backup').addEventListener('click', backUp);
   $('restore').addEventListener('change', async (e) => {
     const file = e.target.files[0];
@@ -697,6 +700,7 @@ export function createCloset({ state, fits, studio, painters, say, figure, ghost
     closePage,
     putOn,
     deal,
+    like: () => lookbook.toggle(),
     get paged() { return page?.id ?? null; },
     settled(done) {
       still = done;

@@ -44,20 +44,48 @@ export async function getImage(id) {
   return c;
 }
 
+// Finished photographs are only ever shown, so they stay compressed.
+const urls = new Map();
+export async function addPhoto(canvas) {
+  const id = newId();
+  const blob = await new Promise((done) => canvas.toBlob(done, 'image/jpeg', 0.92));
+  urls.set(id, URL.createObjectURL(blob));
+  await db.put('images', id, blob);
+  return id;
+}
+export async function photoUrl(id) {
+  if (!urls.has(id)) {
+    const blob = await db.get('images', id);
+    if (!(blob instanceof Blob)) return null;
+    urls.set(id, URL.createObjectURL(blob));
+  }
+  return urls.get(id);
+}
+
 // Backups carry pictures as text.
 export async function imageToText(id) {
-  return (await getImage(id))?.toDataURL('image/png') ?? null;
+  const blob = await db.get('images', id);
+  if (!(blob instanceof Blob)) return memory.get(id)?.toDataURL('image/png') ?? null;
+  return new Promise((done) => {
+    const r = new FileReader();
+    r.onload = () => done(r.result);
+    r.onerror = () => done(null);
+    r.readAsDataURL(blob);
+  });
 }
 export async function imageFromText(id, text) {
-  const body = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(text)?.[1];
+  const [, type, body] = /^data:(image\/(?:png|jpeg));base64,([A-Za-z0-9+/=]+)$/.exec(text) ?? [];
   if (!body) return false;
   const bytes = Uint8Array.from(atob(body), (c) => c.charCodeAt(0));
-  const blob = new Blob([bytes], { type: 'image/png' });
+  const blob = new Blob([bytes], { type });
   const bitmap = await createImageBitmap(blob).catch(() => null);
   if (!bitmap) return false;
-  const c = canvasOf(bitmap.width, bitmap.height);
-  c.getContext('2d').drawImage(bitmap, 0, 0);
-  memory.set(id, c);
+  if (type === 'image/jpeg') urls.set(id, URL.createObjectURL(blob));
+  else {
+    const c = canvasOf(bitmap.width, bitmap.height);
+    c.getContext('2d').drawImage(bitmap, 0, 0);
+    memory.set(id, c);
+  }
   await db.put('images', id, blob);
   return true;
 }

@@ -164,10 +164,12 @@ const travel = (from, to) => {
 $('undo').addEventListener('click', () => travel(past, future));
 $('redo').addEventListener('click', () => travel(future, past));
 addEventListener('keydown', (e) => {
-  if (e.key.toLowerCase() !== 's' || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  const key = e.key.toLowerCase();
+  if (!['s', 'l'].includes(key) || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
   if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName) && e.target.type !== 'range') return;
   if (!['home', 'outfit'].includes(rooms.now) || document.querySelector('dialog[open]')) return;
-  closet.deal();
+  if (key === 's') closet.deal();
+  else closet.like();
 });
 addEventListener('keydown', (e) => {
   if (!(e.ctrlKey || e.metaKey) || ['number', 'text'].includes(e.target.type)) return;
@@ -179,6 +181,7 @@ addEventListener('keydown', (e) => {
 });
 
 // ---- Panels ----
+let standIn = null;
 const painters = new Set();
 const ui = createControls({ painters, commit, paint, say, measure: mannequin.measure });
 
@@ -190,6 +193,12 @@ const closet = createCloset({
   say,
   figure: () => [...mannequin.parts, ...wornNow().flatMap((g) => viewOf(g).parts)],
   ghost: (g) => createGarment(studio, g, preparedImage),
+  // A stand-in for pictures of outfits the mannequin isn't wearing.
+  ghostBody() {
+    standIn ??= createMannequin(studio);
+    standIn.setTone(TONES[state.tone]);
+    return standIn;
+  },
   make: createMaker(),
   edit,
   visit: (view) => rooms.visit(view),

@@ -368,10 +368,10 @@ export function createStudio(canvas) {
     }
   };
 
-  // A small cut-out picture of chosen parts, made between live frames without
+  // A small picture of chosen parts, cut out or with the studio behind them, made between live frames without
   // disturbing them. `box` is { min, max } in centimetres.
   let snapping = Promise.resolve();
-  const snapNow = async (parts, { width, height, box, azimuth = 0.32, samples = 48 }) => {
+  const snapNow = async (parts, { width, height, box, azimuth = 0.32, samples = 48, backdrop: behind = false }) => {
     while (shooting) await new Promise((done) => setTimeout(done, 200));
     const cam = new THREE.PerspectiveCamera(16, width / height, 6, 4000);
     const [hx, hy, hz] = [0, 1, 2].map((i) => (box.max[i] - box.min[i]) / 2);
@@ -386,12 +386,12 @@ export function createStudio(canvas) {
     const wanted = new Set(parts);
     for (let k = 1; k <= samples; ) {
       // Show only these parts, for a few samples, then put everything back.
-      const others = scene.children.filter((o) => (o.isMesh || o.isGroup) && !wanted.has(o)).map((o) => [o, o.visible]);
+      const others = scene.children.filter((o) => (o.isMesh || o.isGroup) && !wanted.has(o) && !(behind && o === floor)).map((o) => [o, o.visible]);
       const mine = parts.map((o) => [o, o.visible]);
       const backdrop = scene.background;
       others.forEach(([o]) => { o.visible = false; });
       mine.forEach(([o]) => { o.visible = true; });
-      scene.background = null;
+      if (!behind) scene.background = null;
       const stop = performance.now() + 14;
       do {
         fineLight(k);

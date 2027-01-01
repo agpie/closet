@@ -166,7 +166,6 @@ body:not([data-view="home"]) .tag:not(.on) { visibility: hidden; }
 :is(#kinds, .tabsrow) button:hover { border-color: var(--ink); }
 :is(#kinds, .tabsrow) button[aria-pressed="true"] { background: var(--ink); color: #fff; }
 .shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 26px 20px; }
-.shelf.looks { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
 .shelf.small { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 14px 10px; margin-top: 12px; }
 .shelf li { position: relative; }
 .pick { display: block; width: 100%; padding: 0; border: 0; background: none; text-align: left; font-weight: 500; line-height: 1.25; }
@@ -178,7 +177,7 @@ body:not([data-view="home"]) .tag:not(.on) { visibility: hidden; }
 .pick:hover canvas { background: #fff; }
 .pick small { display: none; position: absolute; left: 8px; top: 8px; padding: 2px 8px; border-radius: 3px; background: var(--tape); font-size: 13px; font-weight: 600; }
 .pick.worn small { display: block; }
-.pick.worn.tall canvas, .pick[aria-pressed="true"] canvas { box-shadow: 0 0 0 3px var(--tape); }
+.pick[aria-pressed="true"] canvas { box-shadow: 0 0 0 3px var(--tape); }
 .pick.new { aspect-ratio: 1; display: grid; place-items: center; text-align: center; padding: 8px; border: 1px dashed var(--ink); border-radius: 4px; }
 .pick.new:hover { background: var(--tape); }
 .acts { display: flex; flex-wrap: wrap; gap: 0 14px; }
@@ -188,12 +187,10 @@ body:not([data-view="home"]) .tag:not(.on) { visibility: hidden; }
 .shelf:not(.small) .acts { opacity: 0; transition: opacity .15s; }
 .shelf:not(.small) li:is(:hover, :focus-within) .acts { opacity: 1; }
 @media (hover: none) { .shelf:not(.small) .acts { opacity: 1; } }
-.looks input { width: 100%; height: 36px; margin-top: 6px; padding: 0 6px; border: 1px solid transparent; border-radius: 3px; background: none; font-weight: 500; }
-.looks input:hover, .looks input:focus { border-color: var(--ink); background: #fff; }
 .backup { margin-top: 44px; max-width: 60ch; }
 .backup .row { margin-top: 10px; }
-.backup button, #ask button, #keepoutfit button:not(.go), #sheet .row button, .plainbox { min-height: 44px; padding: 0 14px; border: 1px solid var(--ink); background: none; border-radius: 4px; font-weight: 500; }
-:is(.backup button, #ask button:not(.go), #keepoutfit button:not(.go), #sheet .row button):hover { background: var(--tape); }
+.backup button, #ask button, #sheet .row button, .plainbox { min-height: 44px; padding: 0 14px; border: 1px solid var(--ink); background: none; border-radius: 4px; font-weight: 500; }
+:is(.backup button, #ask button:not(.go), #sheet .row button):hover { background: var(--tape); }
 #ask { max-width: 420px; }
 #ask p { margin: 4px 0 16px; }
 #ask .row { flex-wrap: wrap; gap: 8px; }
@@ -219,8 +216,8 @@ body:not([data-view="home"]) .tag:not(.on) { visibility: hidden; }
 .wears button:hover, .wears button[aria-pressed="true"] { background: var(--tape); }
 .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 12px; margin-top: 18px; }
 .field label { display: block; margin-bottom: 4px; font-size: 15px; color: #3b3932; }
-.field :is(input, select), #keepoutfit input { width: 100%; height: 44px; padding: 0 12px; border: 1px solid #c9c6ba; border-radius: 4px; background: #fff; }
-:is(.field, .wears, #keepoutfit) :is(input, select):is(:hover, :focus) { border-color: var(--ink); }
+.field :is(input, select) { width: 100%; height: 44px; padding: 0 12px; border: 1px solid #c9c6ba; border-radius: 4px; background: #fff; }
+:is(.field, .wears) :is(input, select):is(:hover, :focus) { border-color: var(--ink); }
 .each { margin: 14px 0 0; }
 dl { margin: 0; }
 dl div { display: flex; justify-content: space-between; gap: 16px; padding: 7px 0; border-bottom: 1px solid rgb(0 0 0 / .12); }
@@ -238,9 +235,6 @@ dd i { display: inline-block; width: 14px; height: 14px; margin-right: 7px; bord
 #worn canvas { width: 84px; height: 84px; border-radius: 4px; background: rgb(255 255 255 / .55); }
 #worn b { display: block; font-weight: 600; line-height: 1.25; }
 #worn small { font-size: 15px; color: #3b3932; }
-.keep { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-top: 14px; }
-.keep #woreoutfit { grid-column: 1 / -1; }
-
 /* Editor */
 #steps { display: flex; gap: 2px 16px; flex-wrap: wrap; margin: 0 0 8px; }
 #steps button { border: 0; background: none; padding: 0; min-height: 40px; font-weight: 600; color: #4a483f; }
@@ -318,3 +312,46 @@ body:not([data-view="editor"]) #foot { display: none; }
 #palettes .row button:not(.go) { min-height: 44px; padding: 0 12px; border: 1px solid var(--ink); border-radius: 4px; background: none; font-weight: 500; }
 #palettes .row button:not(.go):hover, .plainbox:hover:enabled { background: var(--tape); }
 .plainbox:disabled { opacity: .5; cursor: default; }
+
+/* Lookbook */
+.deal { display: grid; grid-template-columns: 1fr 60px; gap: 8px; }
+#like { min-height: 52px; padding: 12px; border: 1px solid var(--ink); border-radius: 4px; background: none; }
+#like svg { display: block; width: 100%; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; transition: transform .2s; }
+#like:hover:enabled { background: #fff; }
+#like:active:enabled svg { transform: scale(.8); }
+#like[aria-pressed="true"] svg { fill: var(--tape); }
+#like:disabled { opacity: .4; cursor: default; }
+#woreoutfit { width: 100%; margin-top: 14px; }
+#looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px; }
+#looks li { position: relative; }
+.look { display: block; width: 100%; padding: 0; border: 0; background: none; }
+.photo { display: block; overflow: hidden; aspect-ratio: 2 / 3; border-radius: 3px; background: #a9afb3; }
+.photo img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform .5s cubic-bezier(.2, .8, .3, 1); }
+.photo.waiting img { visibility: hidden; }
+.look:is(:hover, :focus-visible) img { transform: scale(1.035); }
+.look.on .photo { box-shadow: 0 0 0 4px var(--tape); }
+.look:focus-visible { outline-offset: 3px; }
+.wearlook { position: absolute; left: 10px; bottom: 10px; min-height: 40px; padding: 0 16px; border: 0; border-radius: 4px; background: #fff; font-weight: 600; opacity: 0; transition: opacity .15s; }
+.wearlook:hover { background: var(--tape); }
+#looks li:is(:hover, :focus-within) .wearlook { opacity: 1; }
+@media (hover: none) { .wearlook { opacity: 1; } }
+.spreadbody { display: grid; grid-template-columns: minmax(0, min(56%, calc((100vh - 210px) * .667))) minmax(220px, 1fr); gap: 36px; align-items: start; margin-top: 6px; }
+.plate { position: relative; }
+.turn { position: absolute; top: 50%; width: 48px; height: 48px; margin-top: -24px; border: 0; border-radius: 50%; background: rgb(255 255 255 / .85); font-size: 20px; }
+.turn:hover { background: var(--tape); }
+.plate .turn { left: 12px; }
+.plate .turn:last-child { left: auto; right: 12px; }
+#lookname { width: 100%; margin: 0 0 12px -8px; padding: 2px 8px; border: 1px solid transparent; border-radius: 3px; background: none; font-size: 24px; font-weight: 600; letter-spacing: -.02em; }
+#lookname::placeholder { color: #4a483f; font-weight: 500; }
+#lookname:is(:hover, :focus) { border-color: var(--ink); background: #fff; }
+.lookcolours { display: flex; height: 26px; border-radius: 3px; overflow: hidden; }
+.lookcolours i { flex: 1; }
+.lookpieces { margin: 16px 0 22px; }
+.lookpieces button { display: grid; grid-template-columns: 64px 1fr; gap: 14px; align-items: center; width: 100%; padding: 5px 0; border: 0; background: none; text-align: left; font-weight: 500; }
+.lookpieces button:hover span { text-decoration: underline; text-underline-offset: 3px; }
+.lookpieces canvas { display: block; width: 64px; height: 64px; border-radius: 3px; background: rgb(255 255 255 / .6); }
+#spread .row button:not(.go) { min-height: 44px; padding: 0 14px; border: 1px solid var(--ink); border-radius: 4px; background: none; font-weight: 500; }
+#spread .row button:not(.go):hover { background: var(--tape); }
+.minis { display: flex; flex-wrap: wrap; gap: 6px; }
+.look.mini { width: 72px; }
+@media (max-width: 759px) { .spreadbody { grid-template-columns: 1fr; gap: 18px; } #looks { grid-template-columns: repeat(2, 1fr); } }
