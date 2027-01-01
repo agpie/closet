@@ -1,6 +1,7 @@
 // A real clothes rail standing in the studio, with the closet hanging on it.
 // Local frame: the bar runs along x, centred on x = 0, and the feet stand at
-// y = 0. The clothes show their faces along x; you walk up to it from +z.
+// y = 0. The clothes show their faces along x; you walk up to it from -z, the
+// side the hooks come off.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FABRICS, REPEAT, tilePixels } from './garment/fabrics.js';
@@ -13,7 +14,13 @@ const HIGH = 165; // top of the bar
 const BAR = HIGH - HANGER.barRadius;
 const USABLE = 127; // length of bar the hangers may use
 const DEEP = 27; // half the depth of the base
+const AWAY = 620; // how far it rolls to leave the picture
+const ROLL = 1.3; // seconds to get there
 
+const ease = (a, b, v) => {
+  const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 // ---- Cloth surface: two small textures per weave, shared by everything ----
@@ -107,22 +114,25 @@ function frame(metal, wood, rubber) {
   const bend = 6;
   const path = new THREE.CurvePath();
   const v = (x, y) => new THREE.Vector3(x, y, 0);
-  path.add(new THREE.LineCurve3(v(-END, 3), v(-END, BAR - bend)));
+  path.add(new THREE.LineCurve3(v(-END, 5.6), v(-END, BAR - bend)));
   path.add(new THREE.QuadraticBezierCurve3(v(-END, BAR - bend), v(-END, BAR), v(-END + bend, BAR)));
   path.add(new THREE.LineCurve3(v(-END + bend, BAR), v(END - bend, BAR)));
   path.add(new THREE.QuadraticBezierCurve3(v(END - bend, BAR), v(END, BAR), v(END, BAR - bend)));
-  path.add(new THREE.LineCurve3(v(END, BAR - bend), v(END, 3)));
+  path.add(new THREE.LineCurve3(v(END, BAR - bend), v(END, 5.6)));
   const main = new THREE.TubeGeometry(path, 320, HANGER.barRadius, 16);
   const metals = [main];
   const feet = [];
   for (const x of [-END, END]) {
-    metals.push(rod([x, 3, -DEEP], [x, 3, DEEP], 1.35), rod([x, 18, -15], [x, 18, 15], 0.8, 12));
+    metals.push(rod([x, 5.6, -DEEP], [x, 5.6, DEEP], 1.35), rod([x, 18, -15], [x, 18, 15], 0.8, 12));
     for (const z of [-DEEP, DEEP]) {
-      metals.push(ball([x, 3, z], 1.35));
-      feet.push(new THREE.CylinderGeometry(1.5, 1.8, 2, 16).translate(x, 1.5, z * 0.94));
+      metals.push(ball([x, 5.6, z], 1.35));
+      // Castors, trailing a little, as if it has just been wheeled in.
+      const at = z * 0.9;
+      metals.push(rod([x, 3, at], [x, 5.2, at], 0.55, 10), rod([x, 2.7, at - 1.15], [x + 1.1, 1.9, at - 1.15], 0.3, 8), rod([x, 2.7, at + 1.15], [x + 1.1, 1.9, at + 1.15], 0.3, 8), rod([x, 2.9, at - 1.3], [x, 2.9, at + 1.3], 0.45, 8));
+      feet.push(new THREE.CylinderGeometry(1.9, 1.9, 1.5, 24).rotateX(Math.PI / 2).translate(x + 1.1, 1.9, at));
     }
     // A collar where each upright meets its foot.
-    metals.push(new THREE.CylinderGeometry(1.9, 2.1, 3, 20).translate(x, 4.5, 0));
+    metals.push(new THREE.CylinderGeometry(1.9, 2.1, 3, 20).translate(x, 7.2, 0));
   }
   for (const z of [-15, 15]) {
     metals.push(rod([-END, 18, z], [END, 18, z], 0.8, 12), ball([-END, 18, z], 0.8), ball([END, 18, z], 0.8));
@@ -328,14 +338,16 @@ export function createRail(studio) {
     let t = 0;
     for (const h of slots) {
       const a = h.at;
-      h.node.position.set(a.x, HIGH + a.lift * 1.6 + a.enter * 7, a.lift * 5 + a.enter * 22);
-      h.node.rotation.y = a.yaw;
+      // Up first, so the tip of the hook clears the bar, then off toward you.
+      const up = Math.max(2.8 * Math.min(1, a.lift * 2.2), 7 * Math.min(1, a.enter * 4));
+      h.node.position.set(a.x, HIGH + up, -5.5 * ease(0.4, 1, a.lift) - 22 * ease(0.25, 1, a.enter));
+      h.node.rotation.set(0, a.yaw, swing);
       h.node.updateMatrix();
       if (h.clothes) {
         h.clothes.scale.x = a.sx;
         h.clothes.visible = !worn.has(h.id);
       }
-      matrix.copy(h.node.matrix).scale(squeeze.set(1, 1, h.half / HANGER.half));
+      matrix.copy(h.node.matrix).scale(squeeze.set(a.sx, 1, h.half / HANGER.half));
       woods.setMatrixAt(w, matrix);
       hooks.setMatrixAt(w++, h.node.matrix);
       if (h.trouser) bars.setMatrixAt(t++, matrix);
@@ -413,7 +425,58 @@ export function createRail(studio) {
     moving = true;
   }
 
+  // ---- Rolling out of the picture and back, along its own length ----
+  const home = new THREE.Vector3();
+  const aside = new THREE.Vector3();
+  let away = false;
+  let gone = 0; // 0 in place, 1 out of sight
+  let speed = 0;
+  let swing = 0; // how far the clothes lean, in radians
+  let swinging = 0;
+  function stand(position, turn) {
+    home.copy(position);
+    group.rotation.y = turn;
+    aside.set(-AWAY, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), turn);
+    group.position.copy(home);
+    group.updateMatrixWorld(true);
+  }
+  function roll(out) {
+    away = out;
+    if (!calm()) return;
+    gone = out ? 1 : 0;
+    group.visible = !out;
+    group.position.copy(home).addScaledVector(aside, gone);
+    studio.invalidate();
+  }
+  function travel(dt) {
+    const to = away ? 1 : 0;
+    if (gone === to && !swing && !swinging) return;
+    const before = speed;
+    if (gone !== to) {
+      // Push off, then slow to a stop.
+      const left = Math.abs(to - gone);
+      const sign = Math.sign(to - gone);
+      const fast = 2 / ROLL;
+      const limit = Math.min(fast, Math.sqrt(2 * (fast / (ROLL / 2)) * left) + 0.02);
+      speed = clamp(speed + sign * (fast / (ROLL / 2)) * dt, -limit, limit);
+      gone = clamp(gone + speed * dt, 0, 1);
+      if (Math.abs(to - gone) < 0.0015) [gone, speed] = [to, 0];
+      group.visible = gone < 1;
+      group.position.copy(home).addScaledVector(aside, ease(0, 1, gone) * 0.35 + gone * 0.65);
+    }
+    // The clothes lag behind and settle, like pendulums.
+    if (dt > 0) swinging += ((speed - before) / dt) * -0.28 * dt - swing * 42 * dt - swinging * 5 * dt;
+    swing = clamp(swing + swinging * dt, -0.16, 0.16);
+    if (gone === to && Math.abs(swing) < 0.0015 && Math.abs(swinging) < 0.01) swing = swinging = 0;
+    if (group.visible) place();
+    else {
+      swing = swinging = 0;
+      studio.invalidate();
+    }
+  }
+
   function step(dt) {
+    travel(dt);
     if (!moving) return false;
     const k = calm() ? 1 : 1 - Math.exp(-Math.max(0, dt) * 11);
     moving = false;
@@ -443,6 +506,7 @@ export function createRail(studio) {
   const inverse = new THREE.Matrix4();
   const point = new THREE.Vector3();
   function hit(raycaster) {
+    if (away || gone) return null;
     group.updateWorldMatrix(true, false);
     ray.copy(raycaster.ray).applyMatrix4(inverse.copy(group.matrixWorld).invert());
     let best = null;
@@ -469,5 +533,5 @@ export function createRail(studio) {
   for (const h of slots) h.at = { ...h.to };
   place();
 
-  return { group, show, put, remove, setWorn, lift, hit, bounds, step, size: { length: END * 2 + 3, height: HIGH } };
+  return { group, show, put, remove, setWorn, lift, hit, bounds, stand, roll, step, size: { length: END * 2 + 3, height: HIGH } };
 }

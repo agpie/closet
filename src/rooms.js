@@ -18,10 +18,8 @@ export function createRooms({ studio, rail, height, leave, title, onEnter, onPie
   const right = new THREE.Vector3(Math.cos(HOME), 0, -Math.sin(HOME));
   const toward = new THREE.Vector3(Math.sin(HOME), 0, Math.cos(HOME));
   const along = right.clone().multiplyScalar(-Math.cos(RAIL_TURN)).addScaledVector(toward, Math.sin(RAIL_TURN));
-  rail.group.position.copy(right).multiplyScalar(128).addScaledVector(toward, -18);
-  rail.group.rotation.y = Math.atan2(-along.z, along.x);
-  rail.group.updateMatrixWorld(true);
-  const spot = rail.group.position;
+  const spot = right.clone().multiplyScalar(128).addScaledVector(toward, -18);
+  rail.stand(spot, Math.atan2(-along.z, along.x));
 
   // ---- Panels ----
   const wide = () => ({ closet: innerWidth * 0.8, outfit: Math.max(390, Math.min(540, innerWidth * 0.35)), editor: Math.max(420, Math.min(620, innerWidth * 0.4)), body: 400, scene: 340 })[now] ?? 0;
@@ -67,6 +65,8 @@ export function createRooms({ studio, rail, height, leave, title, onEnter, onPie
       $('title').focus({ preventScroll: true });
     } else if (was !== 'home' && view === 'home') $(was === 'closet' ? 'to-closet' : was === 'body' || was === 'scene' ? `to-${was}` : 'to-outfit').focus({ preventScroll: true });
     onEnter(view, was);
+    // It rolls out of the way while the mannequin is the star.
+    if (view !== 'photo') rail.roll(view === 'outfit' || view === 'editor');
     aim();
   };
   // Leaving the editor may need an answer first, and it goes back where it came from.
@@ -94,7 +94,7 @@ export function createRooms({ studio, rail, height, leave, title, onEnter, onPie
     const b = canvas.getBoundingClientRect();
     const caster = studio.rayAt((e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height);
     const near = Math.min(...person().map((q) => (caster.ray.intersectBox(q, point) ? point.distanceTo(caster.ray.origin) : Infinity)));
-    const r = rail.group.visible ? rail.hit(caster) : null;
+    const r = rail.hit(caster);
     if (r && r.distance < near) return { what: 'rail', id: r.id };
     return near < Infinity ? { what: 'mannequin' } : null;
   };
