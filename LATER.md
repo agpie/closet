@@ -2,6 +2,14 @@
 
 Things we have agreed are good enough for now, to come back to.
 
+## Outfits
+- [ ] Wear two pieces of the same type at once, such as a shirt over a tee.
+- [ ] Drag layers into a different order.
+
+## Rail
+- [ ] Show logos and prints on hanging clothes.
+- [ ] Let clothes swing a little when you brush past them.
+
 ## Speed
 - [ ] Settle every garment at the same time instead of one after another. A full outfit takes about 10 s in testing.
 - [ ] Reuse a settled garment when only something outside it changes.

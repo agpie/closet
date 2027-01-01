@@ -3,14 +3,14 @@ import { saveFile } from './files.js';
 
 const $ = (id) => document.getElementById(id);
 
-export function createPhotoMode(studio, say) {
+export function createPhotoMode({ studio, say, rail, rooms }) {
   const canvas = $('view');
   const frame = $('crop');
   const shapes = [...document.querySelectorAll('[data-shape]')];
   let aspect = 0.8;
   let on = false;
   let busy = false;
-  let goBack = null;
+  let goBack = 'home';
 
   const outline = () => {
     if (!on) return;
@@ -20,29 +20,34 @@ export function createPhotoMode(studio, say) {
   };
   const show = (next) => {
     on = next;
-    document.body.classList.toggle('photo', on);
     frame.hidden = $('photobar').hidden = !on;
-    if (!on) {
-      studio.setLens({ blur: 0, focus: null });
-      goBack?.();
-      goBack = null;
-    } else {
-      studio.setLens({ blur: +$('blur').value });
-      $('photodone').focus({ preventScroll: true });
+    if (on) {
+      goBack = rooms.now;
+      $('withrail').checked = rail.group.visible;
+      studio.footer = $('photobar').offsetHeight + 36;
+      rooms.photo(aspect);
     }
-    // Wait for the wider layout before measuring it.
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      if (on) goBack = studio.fitFrame(aspect);
-      outline();
-    }));
+    rooms.go(on ? 'photo' : goBack);
+    studio.setLens(on ? { blur: +$('blur').value } : { blur: 0, focus: null });
+    rail.group.visible = on ? $('withrail').checked : true;
+    studio.invalidate();
+    if (on) $('photodone').focus({ preventScroll: true });
+    outline();
   };
-  const watch = new ResizeObserver(outline);
+  $('withrail').addEventListener('change', () => {
+    rail.group.visible = $('withrail').checked;
+    studio.invalidate();
+  });
+  const watch = new ResizeObserver(() => {
+    if (on) studio.footer = $('photobar').offsetHeight + 36;
+    outline();
+  });
   watch.observe(canvas.parentElement);
 
   $('photo').addEventListener('click', () => show(true));
   $('photodone').addEventListener('click', () => show(false));
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && on && !busy && !$('result').open) show(false); });
-  shapes.forEach((b) => b.addEventListener('click', () => { aspect = +b.dataset.shape; outline(); }));
+  shapes.forEach((b) => b.addEventListener('click', () => { aspect = +b.dataset.shape; rooms.photo(aspect); outline(); }));
   $('blur').addEventListener('input', () => studio.setLens({ blur: +$('blur').value }));
 
   // A click (not a drag) sets what is in focus.
@@ -51,7 +56,7 @@ export function createPhotoMode(studio, say) {
   canvas.addEventListener('pointerup', (e) => {
     if (!on || !from || Math.hypot(e.clientX - from[0], e.clientY - from[1]) > 4) return;
     const b = canvas.getBoundingClientRect();
-    const point = studio.pick((e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height);
+    const point = studio.pick((e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height)?.point;
     if (point) studio.setLens({ focus: point });
   });
 
@@ -66,7 +71,7 @@ export function createPhotoMode(studio, say) {
     busy = true;
     $('shoot').disabled = true;
     try {
-      const blob = await studio.shoot({ aspect, cutout: $('cutout').checked, progress: (f) => say(`Developing ${Math.round(f * 100)}%`) });
+      const blob = await studio.shoot({ aspect, cutout: $('cutout').checked, hide: $('cutout').checked ? [rail.group] : [], progress: (f) => say(`Developing ${Math.round(f * 100)}%`) });
       say('');
       if (!(await saveFile(blob, 'outfit.png'))) fallback(blob);
     } catch {

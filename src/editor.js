@@ -1,0 +1,404 @@
+// Making and changing clothes, one step at a time. The mannequin wears only the
+// piece being made; whatever it had on comes back afterwards.
+import { button, cm, el, same } from './controls.js';
+import { FABRICS } from './garment/fabrics.js';
+import { FINISHES, GRAPHIC, MOST, newGraphic, PLACES } from './garment/graphics.js';
+import { describe, infoForCopy, readGarment, readInfo, sameItem, surfaceRange, usual, usualFit } from './garment/item.js';
+import { GARMENTS } from './garment/specs.js';
+import { addImage, preparedImage } from './images.js';
+
+const $ = (id) => document.getElementById(id);
+const COLOURS = { White: '#f1efe9', Black: '#1d1d1f', Grey: '#8d8f92', Navy: '#26324a', Olive: '#5c5f3e', Rust: '#9c4a2f' };
+const STEPS = { type: 'Type', shape: 'Shape', fabric: 'Fabric', measure: 'Measure', logos: 'Logos', about: 'About' };
+const DRAWN = {
+  tee: 'M17 8l-12 6 5 10 5-2v20h18V22l5 2 5-10-12-6c-2 4-12 4-14 0z',
+  jumper: 'M17 8L8 13 4 38l6 1 5-17v20h18V22l5 17 6-1-4-25-9-5c-2 4-12 4-14 0zM15 38h18',
+  trousers: 'M15 6h18l3 37h-8l-4-25-4 25h-8zM15 11h18',
+  jacket: 'M18 7L8 12 4 38l6 1 5-17v21h18V22l5 17 6-1-4-25-10-5-6 8zM24 15v28M18 29h3M27 29h3',
+};
+
+export function createEditor({ names, state, fits, ui, painters, closet, dress, swapIn, commit, clearHistory, paint, reshape, say, infoFields, ask, look, go, onStash }) {
+  const { slider, chips, fileButton, fold } = ui;
+  const buildSurface = {};
+  const buildArt = {};
+  const fitNotes = {};
+  const addTo = {};
+  const forms = {};
+  let draft = null; // { kind, id, info, was, finish }
+  let at = 'type';
+  let stash = null;
+
+  const makeForm = (g) => {
+    const spec = GARMENTS[g];
+    const item = () => state[g];
+    const redress = () => dress(g);
+    const step = Object.fromEntries(['shape', 'fabric', 'measure', 'logos'].map((s) => [s, el('div', { id: `${s}-${g}`, hidden: true })]));
+    forms[g] = step;
+    $('forms').append(...Object.values(step));
+
+    // Fabric
+    const colour = el('input', { type: 'color', id: `colour-${g}` });
+    colour.addEventListener('input', () => { item().colour = colour.value; redress(); });
+    colour.addEventListener('change', commit);
+    painters.add(() => { colour.value = item().colour; });
+    const dots = el('div', { className: 'dots' });
+    for (const [name, c] of Object.entries(COLOURS)) {
+      const b = el('button', { type: 'button', title: name });
+      b.setAttribute('aria-label', name);
+      b.style.background = c;
+      b.addEventListener('click', () => { item().colour = c; redress(); commit(); paint(); });
+      painters.add(() => b.setAttribute('aria-pressed', item().colour === c));
+      dots.append(b);
+    }
+    const surface = el('div');
+    step.fabric.append(
+      el('h2', { textContent: 'Fabric' }),
+      chips(same(spec.fabrics), (name) => {
+        Object.assign(item(), { fabric: name }, usual(name));
+        buildSurface[g]();
+        redress();
+        commit();
+        paint();
+        reshape();
+      }, (name) => item().fabric === name, true),
+      el('div', { className: 'colour' }, el('label', { htmlFor: colour.id, textContent: 'Colour' }), dots, colour),
+      surface
+    );
+    let rows = [];
+    buildSurface[g] = () => {
+      rows.forEach((q) => painters.delete(q.draw));
+      const start = usual(item().fabric);
+      rows = Object.entries(surfaceRange(item().fabric)).map(([k, m]) =>
+        slider({
+          key: `${g}.${k}`,
+          ...m,
+          unit: k === 'thickness' ? 'cm' : '',
+          get: () => item()[k],
+          set: (v) => (item()[k] = v),
+          original: () => start[k],
+          change: () => {
+            redress();
+            if (k === 'thickness') reshape();
+          },
+        })
+      );
+      surface.replaceChildren(...rows.map((q) => q.row));
+    };
+
+    // Fit
+    const matches = (name) => Object.entries(spec.fits[name]).every(([k, v]) => item()[k] === v);
+    fitNotes[g] = el('p', { className: 'note' });
+    step.shape.append(
+      el('h2', { textContent: 'Fit' }),
+      chips(same(Object.keys(spec.fits)), (name) => {
+        fits[g] = name;
+        Object.assign(item(), spec.fits[name]);
+        if (spec.measures.neckDrop && item().neck !== 'Crew') neckDefaults();
+        commit();
+        paint();
+        reshape();
+      }, matches),
+      fitNotes[g]
+    );
+
+    // Some choices only read as themselves with the right proportions.
+    const neckDefaults = () => {
+      if (spec.outer) {
+        const ribbed = item().neck === 'Stand';
+        Object.assign(item(), { rib: ribbed ? 6 : 0, cuffRib: ribbed ? 6 : 0, collar: { Shirt: 5, Lapel: 4.5, Stand: 4 }[item().neck] });
+        item().cuff = ribbed ? 9.5 : spec.fits[fits[g]].cuff;
+        return;
+      }
+      const f = spec.fits[fits[g]];
+      item().neckDrop = item().neck === 'V' ? Math.max(f.neckDrop, 15) : f.neckDrop;
+      item().collar = item().neck === 'Roll' ? 7 : f.collar;
+    };
+    for (const [k, c] of Object.entries(spec.choices ?? {})) {
+      const box2 = chips(c.options, (name) => {
+        if (item()[k] === name) return;
+        item()[k] = name;
+        if (k === 'neck') neckDefaults();
+        commit();
+        paint();
+        reshape();
+      }, (name) => item()[k] === name, true);
+      step.shape.append(el('h2', { textContent: c.label ?? (k === 'style' ? 'Style' : c.group) }), box2);
+    }
+
+    // Graphics
+    const list = el('div');
+    const addGraphic = (img, more) => {
+      if (item().art.length >= MOST) return say(`Each garment can carry ${MOST} graphics. Remove one first.`);
+      // Start somewhere free, if there is anywhere.
+      const place = Object.keys(PLACES[g]).find((p) => !item().art.some((a) => a.place === p));
+      item().art.push(newGraphic(g, img, place, more));
+      buildArt[g]();
+      redress();
+      commit();
+      paint();
+    };
+    addTo[g] = addGraphic;
+    let artDraws = [];
+    buildArt[g] = () => {
+      artDraws.forEach((d) => painters.delete(d));
+      artDraws = [];
+      const keep = (fn) => {
+        const known = new Set(painters);
+        const made = fn();
+        for (const d of painters) if (!known.has(d)) artDraws.push(d);
+        return made;
+      };
+      list.replaceChildren(
+        ...item().art.map((_, i) =>
+          keep(() => {
+            const art = () => item().art[i] ?? {};
+            const preview = el('canvas', { width: 88, height: 88 });
+            const drawPreview = async () => {
+              const pic = await preparedImage(art().img, art().cut ?? 0);
+              const c = preview.getContext('2d');
+              c.clearRect(0, 0, 88, 88);
+              if (!pic) return;
+              const k = Math.min(88 / pic.width, 88 / pic.height);
+              c.drawImage(pic, (88 - pic.width * k) / 2, (88 - pic.height * k) / 2, pic.width * k, pic.height * k);
+            };
+            drawPreview();
+            const remove = el('button', { type: 'button', className: 'plain', textContent: 'Remove' });
+            remove.addEventListener('click', () => {
+              item().art.splice(i, 1);
+              buildArt[g]();
+              redress();
+              commit();
+              paint();
+            });
+            const pick = (key) => (name) => {
+              art()[key] = name;
+              if (key === 'place') Object.assign(art(), { x: 0, y: 0, size: PLACES[g][name].size });
+              if (key === 'place') look(g, name);
+              redress();
+              commit();
+              paint();
+            };
+            return el('div', { className: 'art' },
+              el('div', { className: 'arthead' }, preview, remove),
+              chips(same(Object.keys(PLACES[g])), pick('place'), (n) => art().place === n, true),
+              chips(FINISHES, pick('finish'), (n) => art().finish === n, true),
+              ...Object.entries(GRAPHIC).map(([k, m]) =>
+                slider({
+                  key: `${g}.art${i}.${k}`,
+                  ...m,
+                  get: () => art()[k] ?? 0,
+                  set: (v) => (art()[k] = v),
+                  original: () => (k === 'size' ? PLACES[g][art().place]?.size ?? 10 : 0),
+                  change: () => {
+                    redress();
+                    if (k === 'cut') drawPreview();
+                  },
+                }).row
+              )
+            );
+          })
+        )
+      );
+    };
+    step.logos.append(
+      el('p', { className: 'note', textContent: `Add up to ${MOST} logos or prints. Skip this if it has none.` }),
+      fileButton('Add a logo or print', async (file) => addGraphic(await addImage(file))),
+      list
+    );
+
+    // Reference photo
+    const photoTools = el('div', { className: 'row' });
+    step.fabric.append(
+      el('h2', { textContent: 'Reference photo' }),
+      el('p', { className: 'note', textContent: 'Keep a photo of the real thing in view. You can pick its colour, or cut a logo out of it.' }),
+      photoTools
+    );
+    const drop = el('button', { type: 'button', className: 'plain', textContent: 'Remove photo' });
+    drop.addEventListener('click', () => { item().photo = null; commit(); paint(); });
+    photoTools.append(fileButton('Choose a photo', async (file) => {
+      item().photo = await addImage(file, 1600);
+      commit();
+      paint();
+    }), drop);
+    painters.add(() => { drop.hidden = !item().photo; });
+
+    const hints = {
+      Body: () => `${cm(item().chest)} wide, ${cm(item().length)} long`,
+      'Shoulders and sleeves': () => `${cm(item().shoulder)}, ${cm(item().sleeve)}`,
+      'Waist and hips': () => `${cm(item().waist)}, ${cm(item().hip)}`,
+      Legs: () => `${cm(item().inseam)} long, ${cm(item().hem)} hem`,
+    };
+    const folds = {};
+    for (const [k, m] of Object.entries(spec.measures)) {
+      const { row } = slider({ key: `${g}.${k}`, ...m, unit: 'cm', get: () => item()[k], set: (v) => (item()[k] = v), original: () => spec.fits[fits[g]][k] ?? spec.start[k], change: () => reshape() });
+      // Lapel width, for one, means nothing without lapels.
+      if (m.only) painters.add(() => { row.hidden = Object.entries(m.only).some(([q, v]) => item()[q] !== v); });
+      if (!folds[m.group]) {
+        const d = (folds[m.group] = fold(step.measure, m.group, { open: !Object.keys(folds).length, hint: hints[m.group], group: `measure-${g}` }));
+        d.addEventListener('toggle', () => { if (d.open && draft?.kind === g && at === 'measure') look(g, m.group); });
+      }
+      folds[m.group].append(row);
+    }
+  };
+  names.forEach(makeForm);
+  names.forEach((g) => { buildSurface[g](); buildArt[g](); });
+
+  // ---- Steps ----
+  const list = () => Object.keys(STEPS).filter((s) => s !== 'type' || !draft?.id);
+  const foot = $('foot');
+  const back = button('Back', () => show(list()[list().indexOf(at) - 1]));
+  const next = button('Next', () => show(list()[list().indexOf(at) + 1]), { className: 'go' });
+  const store = button('Save to closet', () => save(false), { className: 'go' });
+  const extra = button('Save as new', () => save(true));
+  foot.append(back, el('span', { className: 'gap' }), extra, next, store);
+
+  const choose = (g) => {
+    if (draft.kind !== g) {
+      if (draft.kind) swapIn(draft.kind, { ...stash.state[draft.kind], worn: false });
+      draft.kind = g;
+      fits[g] = usualFit(g);
+      swapIn(g, { ...readGarment(g, null), worn: true, tucked: false, item: null });
+      commit();
+      clearHistory();
+      reshape();
+    }
+    show('shape');
+  };
+  for (const g of names) {
+    const b = button('', () => choose(g));
+    b.innerHTML = `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="${DRAWN[g]}"/></svg>`;
+    b.append(el('span', { textContent: GARMENTS[g].label }));
+    painters.add(() => b.setAttribute('aria-pressed', draft?.kind === g));
+    $('step-type').append(b);
+  }
+
+  // About: the name, and what you know about the real thing.
+  const name = el('input', { type: 'text', id: 'piece-name', maxLength: 60 });
+  name.addEventListener('input', () => { state[draft.kind].name = name.value; paint(); });
+  name.addEventListener('change', commit);
+  const about = $('step-about');
+  const drawAbout = () => {
+    const { fields, each } = infoFields(() => draft.info, (change) => { draft.info = change(draft.info); paint(); }, 'new');
+    about.replaceChildren(el('div', { className: 'field' }, el('label', { htmlFor: name.id, textContent: 'Name' }), name), fields, each);
+  };
+
+  const dirty = () => {
+    if (!draft?.kind) return false;
+    if (!draft.id) return true;
+    const r = closet.item(draft.id);
+    return !r || !sameItem(draft.kind, r.spec, state[draft.kind]) || r.fit !== fits[draft.kind] || JSON.stringify(readInfo(r.info)) !== JSON.stringify(draft.info);
+  };
+  const steps = $('steps');
+  for (const [s, label] of Object.entries(STEPS)) {
+    const b = button(label, () => show(s));
+    painters.add(() => {
+      if (!draft) return;
+      b.hidden = !list().includes(s);
+      b.disabled = !draft.kind && s !== 'type';
+      if (at === s) b.setAttribute('aria-current', 'step');
+      else b.removeAttribute('aria-current');
+    });
+    steps.append(b);
+  }
+  painters.add(() => {
+    if (!draft) return;
+    const all = list();
+    back.hidden = at === all[0];
+    next.hidden = at === 'about' || !draft.kind;
+    store.hidden = !draft.id && at !== 'about';
+    store.textContent = draft.id ? 'Save changes' : 'Save to closet';
+    store.disabled = !dirty();
+    extra.hidden = !draft.id || !dirty();
+    next.className = draft.id ? '' : 'go';
+    if (draft.kind) {
+      name.placeholder = describe(draft.kind, state[draft.kind]);
+      if (document.activeElement !== name) name.value = state[draft.kind].name;
+    }
+  });
+  function show(s) {
+    at = s;
+    const g = draft.kind;
+    $('step-type').hidden = s !== 'type';
+    about.hidden = s !== 'about';
+    for (const [k, parts] of Object.entries(forms)) for (const [q, box] of Object.entries(parts)) box.hidden = k !== g || q !== s;
+    if (s === 'about') drawAbout();
+    const open = s === 'measure' && forms[g].measure.querySelector('details[open] span')?.textContent;
+    look(g, open || (s === 'logos' && state[g].art.at(-1)?.place) || null);
+    $('panel-editor').scrollTop = 0;
+    paint();
+  }
+
+  // ---- Coming and going ----
+  // `finish(record)` decides where to go next; record is null if nothing was saved.
+  const open = ({ id = null, finish }) => {
+    stash = { state: Object.fromEntries(names.map((g) => [g, state[g]])), fits: { ...fits } };
+    onStash(stash);
+    const r = id && closet.item(id);
+    draft = { kind: r?.kind ?? null, id: r ? id : null, info: readInfo(r?.info), finish };
+    const worn = r && state[r.kind].worn && state[r.kind].item === id;
+    // Changing something you're wearing keeps the rest of the outfit in view.
+    if (!worn) for (const g of names) state[g] = { ...state[g], worn: false };
+    if (r) {
+      fits[r.kind] = r.fit;
+      swapIn(r.kind, { ...readGarment(r.kind, r.spec), worn: true, tucked: worn && state[r.kind].tucked, item: id });
+    }
+    clearHistory();
+    $('piecetabs').replaceChildren(...(r ? [closet.pageTabs('edit', async () => {
+      if (!(await leave())) return;
+      go('closet');
+      closet.openPage(id);
+    })] : []));
+    go('editor');
+    show(list()[0]);
+    reshape();
+  };
+  const close = (record, asNew) => {
+    const { finish, id } = draft;
+    for (const g of names) {
+      const was = stash.state[g];
+      fits[g] = stash.fits[g];
+      // The outfit picks up changes to a piece it includes.
+      if (record && !asNew && was.item === id && was.item) {
+        fits[g] = record.fit;
+        swapIn(g, { ...readGarment(g, record.spec), worn: was.worn, tucked: was.tucked, item: id });
+      } else swapIn(g, was);
+    }
+    draft = null;
+    stash = null;
+    onStash(null);
+    clearHistory();
+    paint();
+    reshape();
+    finish?.(record);
+  };
+  const save = async (asNew) => {
+    store.disabled = true;
+    const g = draft.kind;
+    const info = asNew ? infoForCopy(draft.info) : draft.info;
+    const record = await closet.saveItem(g, { id: asNew ? null : draft.id, info });
+    close(record, asNew);
+    say(`${closet.nameOf(record)} is in your closet.`);
+  };
+  // Resolves to whether it is fine to go.
+  const leave = async () => {
+    if (!draft) return true;
+    if (dirty() && !(await ask(draft.id ? 'Leave without saving your changes?' : 'Leave without saving this piece?', ['Leave without saving']))) return false;
+    close(null);
+    return true;
+  };
+  addEventListener('beforeunload', (e) => { if (dirty()) e.preventDefault(); });
+
+  return {
+    open,
+    leave,
+    buildAll: (g) => { buildSurface[g](); buildArt[g](); },
+    fitNotes,
+    get kind() { return draft?.kind ?? null; },
+    get id() { return draft?.id ?? null; },
+    get step() { return at; },
+    addLogo(g, img) {
+      addTo[g](img, { cut: 0.2 });
+      show('logos');
+    },
+  };
+}
