@@ -3,6 +3,7 @@ import { nameColour } from '../colours.js';
 import { FABRICS } from './fabrics.js';
 import { checkGraphic, MOST } from './graphics.js';
 import { GARMENTS } from './specs.js';
+import { guessType, sizesOf, TYPES } from './types.js';
 
 export const inRange = (v, r, def) => (Number.isFinite(v) ? Math.min(r.max, Math.max(r.min, v)) : def);
 export const surfaceRange = (fabric) => ({
@@ -19,7 +20,7 @@ export const usualFit = (g, fit) => (Object.hasOwn(GARMENTS[g].fits, fit ?? '') 
 // makes sense. The same item always comes out the same, so two can be compared.
 export function readGarment(g, old) {
   const spec = GARMENTS[g];
-  const item = { ...spec.start, name: '', art: [], photo: null };
+  const item = { ...spec.start, name: '', art: [], photo: null, type: guessType(g, spec.start) };
   if (!old || typeof old !== 'object' || Array.isArray(old)) return item;
   if (spec.fabrics.includes(old.fabric)) Object.assign(item, { fabric: old.fabric }, usual(old.fabric));
   for (const [k, q] of Object.entries({ ...spec.measures, ...surfaceRange(item.fabric) })) item[k] = inRange(old[k], q, item[k]);
@@ -28,16 +29,23 @@ export function readGarment(g, old) {
   if (typeof old.photo === 'string') item.photo = old.photo;
   if (typeof old.name === 'string') item.name = old.name.slice(0, 60);
   if (/^#[0-9a-f]{6}$/i.test(old.colour)) item.colour = old.colour.toLowerCase();
+  item.type = TYPES[old.type]?.kind === g && Object.hasOwn(TYPES, old.type) ? old.type : guessType(g, item);
   return item;
+}
+// A new piece of a given type, before anything is changed.
+export function freshGarment(type) {
+  const t = TYPES[type];
+  const fabric = t.fabric ?? GARMENTS[t.kind].start.fabric;
+  const fit = usualFit(t.kind, t.fit);
+  const spec = readGarment(t.kind, { ...GARMENTS[t.kind].start, ...sizesOf(type, fit), fabric, ...usual(fabric), ...t.choices, ...(t.colour && { colour: t.colour }), type });
+  return { fit, spec };
 }
 export const sameItem = (g, a, b) => JSON.stringify(readGarment(g, a)) === JSON.stringify(readGarment(g, b));
 
-// "Navy cable jumper", "Indigo jeans", "White tee"
-export function describe(g, item) {
-  const colour = nameColour(item.colour).name;
-  if (g === 'trousers' && item.fabric === 'Denim') return `${colour} jeans`;
-  const plain = { tee: 'Jersey' }[g] === item.fabric;
-  return `${colour} ${plain ? '' : `${item.fabric.toLowerCase()} `}${GARMENTS[g].label.toLowerCase()}`;
+// "Navy cable jumper", "Indigo jeans", "White T-shirt"
+export function describe(item) {
+  const t = TYPES[item.type];
+  return [nameColour(item.colour).name, t.plain && item.fabric === t.fabric ? '' : item.fabric.toLowerCase(), t.word].filter(Boolean).join(' ');
 }
 
 // ---- What you know about the real thing: price, wears and so on ----

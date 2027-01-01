@@ -13,30 +13,81 @@ const handMesh = (h) => (hands[h] ??= mesh(handParts(), { min: [-6, -20, -6], ma
 let last = { key: '' };
 const built = {};
 
-// clothes: { tee, jumper, trousers, jacket }; leave one out to go without it.
-export function generate(params, quality = 'fine', clothes = {}) {
+// How far out the arms must stand for these clothes.
+const poseFor = (params, clothes, order) => ({ ...params, armOut: Math.max(0, ...order.filter((k) => k !== 'trousers').map((k) => armClearance(clothes[k], params))) });
+const sew = (k, spec, b, quality, under, tuck, ready) => (k === 'trousers' ? makeBottom(spec, b, clothOf(spec), quality, under, ready) : makeTop(spec, b, clothOf(spec), quality, under, tuck, ready));
+
+// clothes: { tee, tee2, jumper, trousers, jacket ... }; leave one out to go
+// without it. `pieces` are garments already settled by sewOne.
+export function generate(params, quality = 'fine', clothes = {}, pieces = null) {
   const { order, tucked } = layerOrder(clothes);
-  const pose = { ...params, armOut: Math.max(0, ...order.filter((k) => k !== 'trousers').map((k) => armClearance(clothes[k], params))) };
-  const key = quality + JSON.stringify(pose);
-  if (last.key !== key) last = { key, ...bodyOnly(pose, quality) };
+  warm(params, quality, clothes);
+  const { key } = last;
   const band = clothes?.trousers ? waistbandOf(clothes.trousers, last.b) : null;
   const made = [];
   let under = null;
   for (const k of order) {
     const tuck = tucked.includes(k) ? band : null;
-    // Rebuild only the layers that changed, or that sit on one that did.
-    const id = key + JSON.stringify([clothes[k], under, tuck]);
-    if (built[k]?.id !== id) {
-      const cloth = clothOf(clothes[k]);
-      built[k] = { id, g: k === 'trousers' ? makeBottom(clothes[k], last.b, cloth, quality, under) : makeTop(clothes[k], last.b, cloth, quality, under, tuck) };
+    let g = null;
+    if (pieces?.[k]) g = sew(k, clothes[k], last.b, quality, under, tuck, pieces[k]);
+    else {
+      // Rebuild only the layers that changed, or that sit on one that did.
+      const id = key + JSON.stringify([clothes[k], under, tuck]);
+      if (built[k]?.id !== id) built[k] = { id, g: sew(k, clothes[k], last.b, quality, under, tuck) };
+      g = built[k].g;
     }
-    made.push(built[k].g);
-    under = built[k].g.under;
+    made.push(g);
+    under = g.under;
   }
   // Outside in: each layer is pressed under everything that covers it.
   for (let i = made.length - 2; i >= 0; i--)
     for (let j = i + 1; j < made.length; j++) made[i] = made[j].kind === 'bottom' ? tuckInto(made[i], made[j]) : tuckUnder(made[i], made[j]);
   return { ...last.out, garments: Object.fromEntries(order.map((k, i) => [k, pack(made[i])])) };
+}
+
+// Shape the body early, while something else settles the clothes.
+export function warm(params, quality, clothes) {
+  const pose = poseFor(params, clothes, layerOrder(clothes).order);
+  const key = quality + JSON.stringify(pose);
+  if (last.key !== key) last = { key, ...bodyOnly(pose, quality) };
+}
+
+// Settle one garment of an outfit by itself. What lies beneath only needs
+// planning, which is quick, so a whole outfit can settle side by side.
+let fitted = { key: '' };
+export function sewOne(params, quality, clothes, slot) {
+  const { order, tucked } = layerOrder(clothes);
+  const pose = poseFor(params, clothes, order);
+  const key = quality + JSON.stringify(pose);
+  if (fitted.key !== key) fitted = { key, b: feel(buildBody(pose), quality) };
+  const { b } = fitted;
+  const band = clothes.trousers ? waistbandOf(clothes.trousers, b) : null;
+  let under = null;
+  for (const k of order) {
+    const g = sew(k, clothes[k], b, quality, under, tucked.includes(k) ? band : null, k === slot ? null : 'plan');
+    if (k === slot) return { p: Float32Array.from(g.p), t: Uint32Array.from(g.t), attrs: g.attrs.map((a) => ({ ...a, data: Float32Array.from(a.data) })) };
+    under = g.under;
+  }
+  return null;
+}
+
+// What each settled garment depends on. Equal keys mean equal shapes.
+const LOOKS = new Set(['colour', 'art', 'photo', 'name', 'type', 'worn', 'item', 'tucked', 'layer', 'fuzz', 'heather', 'density']);
+const cutOf = (spec) => Object.entries(spec).filter(([k]) => !LOOKS.has(k));
+export function pieceKeys(params, clothes) {
+  const { order, tucked } = layerOrder(clothes);
+  const pose = JSON.stringify(poseFor(params, clothes, order));
+  return order.map((k, i) => ({
+    slot: k,
+    key: JSON.stringify([pose, k === 'trousers', order.slice(0, i + 1).map((q) => [cutOf(clothes[q]), tucked.includes(q)]), tucked.length && clothes.trousers ? cutOf(clothes.trousers) : 0]),
+  }));
+}
+
+// Shared by every garment: how far any point is from the skin.
+function feel(b, quality) {
+  const H = b.params.height;
+  b.touch = distanceLookup(b.parts, { min: [0, -4, -40], max: [H * 0.32 + 16, H, 44] }, quality === 'fine' ? 1 : 1.5);
+  return b;
 }
 
 function bodyOnly(params, quality) {
@@ -69,7 +120,6 @@ function bodyOnly(params, quality) {
     },
     limits: { inseam: [H * 0.4, H * 0.51], arm: [H * 0.29, H * 0.4] },
   };
-  // Shared by every garment: how far any point is from the skin.
-  b.touch = distanceLookup(b.parts, { min: [0, -4, -40], max: [H * 0.32 + 16, H, 44] }, fine ? 1 : 1.5);
+  feel(b, quality);
   return { b, out };
 }

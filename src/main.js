@@ -3,8 +3,8 @@ import { createCloset } from './closet.js';
 import { cm, createControls } from './controls.js';
 import { createEditor } from './editor.js';
 import { inRange, readGarment, usualFit } from './garment/item.js';
-import { layerOrder } from './garment/order.js';
-import { GARMENTS } from './garment/specs.js';
+import { kindOf, layerOrder, SLOTS } from './garment/order.js';
+import { TYPES } from './garment/types.js';
 import { createGarment } from './garment/view.js';
 import { preparedImage } from './images.js';
 import { createMannequin } from './mannequin.js';
@@ -30,7 +30,6 @@ const read = () => {
   }
 };
 const saved = read();
-const NAMES = Object.keys(GARMENTS);
 const state = {
   body: { ...DEFAULTS },
   tone: TONES[saved.tone] ? saved.tone : 'Plaster',
@@ -38,11 +37,13 @@ const state = {
 };
 for (const k of Object.keys(DEFAULTS)) state.body[k] = inRange(saved.body?.[k], k === 'type' ? { min: 0, max: 1 } : MEASURES[k], state.body[k]);
 const fits = {};
-for (const g of NAMES) {
+for (const g of SLOTS) {
   const old = saved[g];
-  state[g] = { ...readGarment(g, old), worn: old?.worn !== false, tucked: old?.tucked === true, item: typeof old?.item === 'string' ? old.item : null };
-  // The tee's fit used to be saved on its own.
-  fits[g] = usualFit(g, saved.fits?.[g] ?? (g === 'tee' ? saved.fit : null));
+  // On a first visit the mannequin wears one of each.
+  const worn = old ? old.worn === true : !saved.body && kindOf(g) === g;
+  state[g] = { ...readGarment(kindOf(g), old), worn, tucked: old?.tucked === true, item: typeof old?.item === 'string' ? old.item : null };
+  if (Number.isFinite(old?.layer)) state[g].layer = old.layer;
+  fits[g] = usualFit(kindOf(g), saved.fits?.[g]);
 }
 // "Reset" returns a measurement to the last starting point chosen.
 let base = PRESETS[saved.base] ? saved.base : 'Masculine';
@@ -69,12 +70,15 @@ try {
   throw e;
 }
 const mannequin = createMannequin(studio);
-const views = Object.fromEntries(NAMES.map((g) => [g, createGarment(studio, g, preparedImage)]));
+// Each place clothes can go is made the first time something is worn there.
+const views = {};
+const viewOf = (g) => (views[g] ??= createGarment(studio, kindOf(g), preparedImage));
 mannequin.setTone(TONES[state.tone]);
 studio.setBackdrop(DROPS[state.drop]);
 const dress = (g) => {
-  views[g].dress(state[g]);
-  views[g].decorate(state[g].art);
+  if (!state[g].worn && !views[g]) return;
+  viewOf(g).dress(state[g]);
+  viewOf(g).decorate(state[g].art);
 };
 const rail = createRail(studio);
 
@@ -82,7 +86,7 @@ let shown = false;
 const shaper = createShaper(
   (r, settled) => {
     mannequin.set(r);
-    NAMES.forEach((g) => views[g].set(r.garments[g]));
+    for (const g of SLOTS) if (r.garments[g] || views[g]) viewOf(g).set(r.garments[g]);
     shown = true;
     if (settled) notes(r);
     closet.settled(settled);
@@ -92,7 +96,7 @@ const shaper = createShaper(
     else if (['Getting dressed', 'Settling the fabric'].includes(status.textContent)) status.textContent = '';
   }
 );
-const wornNow = () => NAMES.filter((g) => state[g].worn);
+const wornNow = () => SLOTS.filter((g) => state[g].worn);
 const reshape = (now) => {
   closet.settled(false);
   shaper.request(state.body, Object.fromEntries(wornNow().map((g) => [g, state[g]])), now);
@@ -101,7 +105,7 @@ const reshape = (now) => {
 // ---- Undo ----
 const past = [];
 const future = [];
-const snapshot = () => JSON.stringify({ body: state.body, ...Object.fromEntries(NAMES.map((g) => [g, state[g]])), base, fits });
+const snapshot = () => JSON.stringify({ body: state.body, ...Object.fromEntries(SLOTS.map((g) => [g, state[g]])), base, fits });
 let before = snapshot();
 const commit = () => {
   const now = snapshot();
@@ -131,7 +135,7 @@ const travel = (from, to) => {
   state.body = s.body;
   base = s.base;
   Object.assign(fits, s.fits);
-  for (const g of NAMES) swapIn(g, s[g]);
+  for (const g of SLOTS) swapIn(g, s[g]);
   paint();
   save();
   reshape();
@@ -152,26 +156,25 @@ const painters = new Set();
 const ui = createControls({ painters, commit, paint, say, measure: mannequin.measure });
 
 const closet = createCloset({
-  names: NAMES,
   state,
   fits,
   studio,
   painters,
   say,
-  figure: () => [...mannequin.parts, ...wornNow().flatMap((g) => views[g].parts)],
+  figure: () => [...mannequin.parts, ...wornNow().flatMap((g) => viewOf(g).parts)],
   ghost: (g) => createGarment(studio, g, preparedImage),
   make: createMaker(),
   edit,
   visit: (view) => rooms.visit(view),
-  // Put on a set of garments: { tee: { item, fit }, jumper: null, ... }
+  // Put on a set of garments: { tee: { item, fit }, jumper2: null, ... }
   wear(next) {
     for (const [g, v] of Object.entries(next)) {
       if (v) {
-        fits[g] = usualFit(g, v.fit);
+        fits[g] = usualFit(kindOf(g), v.fit);
         swapIn(g, v.item);
       } else {
         state[g].worn = false;
-        views[g].set(null);
+        views[g]?.set(null);
       }
     }
     commit();
@@ -233,14 +236,14 @@ const rooms = createRooms({
   },
   onPiece(from, what) {
     if (from === 'rail') return closet.openPage(what);
-    const g = wornNow().find((k) => views[k].parts.some((p) => p === what || p === what.parent));
+    const g = wornNow().find((k) => viewOf(k).parts.some((p) => p === what || p === what.parent));
     const row = g && $(`worn-${g}`);
     row?.scrollIntoView({ block: 'nearest' });
     row?.animate([{ background: '#f5c518' }, { background: 'transparent' }], 900);
   },
 });
 const editor = createEditor({
-  names: NAMES, state, fits, ui, painters, closet, dress, swapIn, commit, clearHistory, paint, reshape, say,
+  state, fits, ui, painters, closet, dress, swapIn, commit, clearHistory, paint, reshape, say,
   infoFields: closet.infoFields,
   ask: closet.ask,
   look: rooms.look,
@@ -263,7 +266,7 @@ function edit(id, from) {
   });
 }
 $('add').addEventListener('click', () => edit(null, 'closet'));
-const showRef = createReference({ state, painters, subject: () => editor.kind, dress, commit, paint, addLogo: editor.addLogo });
+const showRef = createReference({ state, painters, subject: () => editor.slot, dress, commit, paint, addLogo: editor.addLogo });
 
 const BODY_HINTS = {
   Overall: () => `${cm(state.body.height)} cm tall`,
@@ -321,11 +324,12 @@ function notes({ limits, measured, garments }) {
     if (Math.abs(v - state.body[k]) > 1) out.push(`${MEASURES[k].label} comes out at ${Math.round(v)} cm with these other measurements.`);
   $('note').textContent = out.join(' ') || 'Drag a tape to reshape the body. Point at one to see where it is measured.';
   for (const [g, shape] of Object.entries(garments)) {
+    if (g !== editor.slot) continue;
     const [where, spare] = shape.fit.reduce((a, q) => (q[1] < a[1] ? q : a));
     const need = Math.round(-spare);
-    const { order } = layerOrder(Object.fromEntries(NAMES.filter((k) => state[k].worn).map((k) => [k, state[k]])));
-    const over = order.slice(0, order.indexOf(g)).map((k) => GARMENTS[k].label.toLowerCase());
-    editor.fitNotes[g].textContent =
+    const { order } = layerOrder(Object.fromEntries(SLOTS.filter((k) => state[k].worn).map((k) => [k, state[k]])));
+    const over = order.slice(0, order.indexOf(g)).filter((k) => k !== 'trousers' || g !== 'trousers').map((k) => TYPES[state[k].type].word);
+    editor.fitNotes[kindOf(g)].textContent =
       (need > 8 ? `Too small: it would have to stretch ${need} cm at the ${where}`
       : need > 0 ? `Stretches ${need} cm at the ${where}`
       : `Room to spare: ${shape.fit.map(([n, v]) => `${n} ${Math.round(v)} cm`).join(', ')}`) + (over.length ? `, over the ${over.join(' and ')}.` : '.');
@@ -344,7 +348,7 @@ function paint() {
 }
 
 
-NAMES.forEach(dress);
+SLOTS.forEach(dress);
 paint();
 reshape(true);
 createPhotoMode({ studio, say, rail, rooms });

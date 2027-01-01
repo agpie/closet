@@ -63,7 +63,7 @@ function jacketButtons(g) {
     let best = Infinity;
     let at = 0;
     for (let i = 0; i < g.p.length / 3; i++) {
-      if (g.p[i * 3] > 0 || T[i * 4 + 3] > 6) continue;
+      if (g.p[i * 3] > 0 || T[i * 4 + 3] > 6 || g.hidden?.[i]) continue;
       const d = (E[i * 4] + g.hemY - y) ** 2 + (T[i * 4 + 3] - 1.7) ** 2;
       if (d < best) [best, at] = [d, i];
     }
@@ -209,7 +209,8 @@ export function tuckUnder(inner, outer) {
       if (!(edge < 1e6)) continue;
       const covered = Math.abs(x) > gape + 4;
       // Below the outer hem the inner layer opens out again, but gradually.
-      const limit = edge - outer.thickness - 0.16 + Math.max(0, -up) * (inner.kind === 'bottom' ? 0.4 : 0.22);
+      // Stay pressed just past the hem, so nothing shows through its edge.
+      const limit = edge - outer.thickness - 0.16 + Math.max(0, -up - 1) * (inner.kind === 'bottom' ? 0.4 : 0.22);
       if (rho > limit) {
         shift[i * 3] = (x / rho) * (limit - rho);
         shift[i * 3 + 2] = ((z - cz) / rho) * (limit - rho);

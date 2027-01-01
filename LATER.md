@@ -3,16 +3,12 @@
 Things we have agreed are good enough for now, to come back to.
 
 ## Outfits
-- [ ] Wear two pieces of the same type at once, such as a shirt over a tee.
-- [ ] Drag layers into a different order.
+- [ ] Drag layers into a different order, instead of the arrows.
+- [ ] Wear a shirt or jacket beneath a jumper, once fronts can be done up.
+- [ ] Two layers on the legs, such as thermals under trousers.
 
 ## Rail
 - [ ] Show logos and prints on hanging clothes.
-- [ ] Let clothes swing a little when you brush past them.
-
-## Speed
-- [ ] Settle every garment at the same time instead of one after another. A full outfit takes about 9 s in testing; each garment needs only the sizes of the one beneath, so they can run side by side.
-- [ ] Reuse a settled garment when only something outside it changes.
 
 ## Fit and drape
 - [ ] Long sleeves: more bunching at the elbow and cuff.

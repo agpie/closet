@@ -16,7 +16,7 @@ export function waistbandOf(t, b) {
   return { crotch, y: Math.min(crotch + t.rise * 0.92, b.mark.chest - 5), width: t.waist * 2 };
 }
 
-export function makeBottom(t, b, cloth, quality, under = null) {
+export function makeBottom(t, b, cloth, quality, under = null, ready = null) {
   const { u, mark } = b;
   const fine = quality === 'fine';
   const cz = -1.2 * u;
@@ -97,121 +97,126 @@ export function makeBottom(t, b, cloth, quality, under = null) {
     return smin(smin(pelvis, leg(x, y, z), lerp(0.3, 3.2, smoothstep(crotch - 4, crotch + 2, y))), body, 1);
   };
 
-  const h = fine ? 1.2 : 1.8;
-  const reach = Math.max(...R.map((q) => Math.max(...q)), thigh.cx + t.thigh / 2, thigh.cx + t.hem / 2) + 5;
-  const raw = mesh([{ d: solid, k: 1 }], { min: [0, hemY - 4, cz - reach], max: [reach, top + 4, cz + reach] }, h, true);
-  const project = (x, y, z) => {
-    const e = 0.1;
-    const d = solid(x, y, z);
-    const g = [solid(x + e, y, z) - solid(x - e, y, z), solid(x, y + e, z) - solid(x, y - e, z), solid(x, y, z + e) - solid(x, y, z - e)];
-    const l = Math.hypot(...g) || 1;
-    return [x - (g[0] / l) * d, y - (g[1] / l) * d, z - (g[2] / l) * d];
-  };
-  let m = { p: Array.from(raw.positions), t: Array.from(raw.index) };
-  m = trim(m, (x, y) => y - hemY, h, project);
-  m = trim(m, (x, y, z) => topAt(z) - y, h, project);
-  m = largest(m);
-
   const skin = 0.14 + cloth.thickness;
   const touch = b.touch;
-  let rest = m;
-  {
-    const start = R.map((q) => q.reduce((sum, v, k) => {
-      if (!k) return 0;
-      const [a0, a1] = [((k - 1) / ANGLES) * Math.PI, (k / ANGLES) * Math.PI];
-      return sum + 2 * Math.hypot(v * Math.sin(a1) - q[k - 1] * Math.sin(a0), v * Math.cos(a1) - q[k - 1] * Math.cos(a0));
-    }, 0));
-    const n = m.p.length / 3;
-    const wide = new Float64Array(n);
-    const tall = new Float64Array(n);
-    const hold = new Float64Array(n);
-    const gaps = new Float64Array(n);
-    const sides = new Int8Array(n);
-    const p = m.p.slice();
-    for (let i = 0; i < n; i++) {
-      const [x, y, z] = [p[i * 3], p[i * 3 + 1], p[i * 3 + 2]];
-      const s = smoothstep(crotch + 5, crotch - 5, y);
-      const at = start[Math.round(clamp(up(y), 0, 1) * (levels - 1))];
-      const hips = Math.max(0, width(y) / at - 1) * smoothstep(top - BAND, top - BAND - 6, y);
-      const legsW = Math.max(0, legR(Math.min(y, crotch - 1)) / startR(Math.min(y, crotch - 1)) - 1);
-      wide[i] = lerp(hips, legsW, s);
-      // A little spare length where trousers crease: crotch, back of knee, ankle.
-      tall[i] = 0.035 * Math.exp(-(((y - crotch + 3) / 7) ** 2)) + 0.03 * Math.exp(-(((y - kneeY) / 8) ** 2)) + (stack / 22) * smoothstep(hemY + 26, hemY + 4, y);
-      sides[i] = y < crotch - 5 ? Math.sign(x) : 0;
-      hold[i] = smoothstep(top - BAND - 3, top - BAND + 1, y) * 0.35;
-      gaps[i] = skin + 0.08 + baseAt(y);
-      const l = legAt(y);
-      const a = lerp(Math.atan2(x, z - cz), Math.atan2(Math.abs(x) - l.cx, z - l.cz), s);
-      const wave = Math.sin(a * 3 + y * 0.1 + (x < 0 ? 1.7 : 0)) + 0.6 * Math.sin(a * 5 - y * 0.16 + 2);
-      const push = wave * Math.min(1, wide[i] * 4) * 0.45;
-      p[i * 3] += Math.sin(a) * push * (s > 0.5 && x < 0 ? -1 : 1);
-      p[i * 3 + 2] += Math.cos(a) * push;
-      p[i * 3 + 2] += Math.sin(y * 1.1) * tall[i] * 2.5;
-    }
-    const length = (a, c, d) => {
-      const w = (wide[a] + wide[c]) / 2;
-      const v = (tall[a] + tall[c]) / 2;
-      const dy = m.p[c * 3 + 1] - m.p[a * 3 + 1];
-      const flat = Math.hypot(m.p[c * 3] - m.p[a * 3], m.p[c * 3 + 2] - m.p[a * 3 + 2]);
-      return w + v < 1e-3 ? d : Math.hypot(flat * (1 + w), dy * (1 + v));
-    };
-    m = { t: m.t, p: settle({ p, t: m.t }, touch, { steps: fine ? 100 : 34, passes: fine ? 9 : 6, gap: gaps, bend: cloth.bend, stretch: cloth.stretch, weight: cloth.weight, slack: cloth.slack, hold, top, give: 0.012, length, side: sides }) };
-    m.p = relax(m, cloth.relax, hold);
-  }
-  ({ mesh: rest } = subdivide(rest, []));
-  ({ mesh: m } = subdivide(m, []));
-
-  // The pattern: a front and a back panel for each leg, meeting at the seams.
   const ring = width(hipY) / TAU;
-  const lr = t.thigh / Math.PI;
-  const front = [];
-  const back = [];
-  const edge = [];
-  const trims = [];
-  for (let i = 0; i < rest.p.length; i += 3) {
-    const [x, y, z] = [rest.p[i], rest.p[i + 1], rest.p[i + 2]];
-    const side = x < 0 ? -1 : 1;
-    const ax = Math.abs(x);
-    const l = legAt(Math.min(y, crotch - 1));
-    const hip = smoothstep(crotch - 2, crotch + 12, y);
-    front.push(side * lerp(l.cx + lr * Math.atan2(ax - l.cx, z - l.cz), ring * Math.atan2(ax, z - cz), hip), y);
-    back.push(side * lerp(l.cx + lr * Math.atan2(ax - l.cx, l.cz - z), ring * Math.atan2(ax, cz - z), hip), y);
-    edge.push(y - hemY, y - hemY, topAt(z) - y, lerp(l.cz, cz, hip) - z);
-    trims.push(Math.atan2(x, z - cz) * ring, y > crotch - 2 ? x : 99, 99, 99);
-  }
-  const attrs = [{ size: 2, data: front }, { size: 2, data: back }, { size: 4, data: edge }, { size: 4, data: trims, period: TAU * ring }];
+  // The slow part: cut the shape, let it settle and lay out the pattern.
+  const build = () => {
+    const h = fine ? 1.2 : 1.8;
+    const reach = Math.max(...R.map((q) => Math.max(...q)), thigh.cx + t.thigh / 2, thigh.cx + t.hem / 2) + 5;
+    const raw = mesh([{ d: solid, k: 1 }], { min: [0, hemY - 4, cz - reach], max: [reach, top + 4, cz + reach] }, h, true);
+    const project = (x, y, z) => {
+      const e = 0.1;
+      const d = solid(x, y, z);
+      const g = [solid(x + e, y, z) - solid(x - e, y, z), solid(x, y + e, z) - solid(x, y - e, z), solid(x, y, z + e) - solid(x, y, z - e)];
+      const l = Math.hypot(...g) || 1;
+      return [x - (g[0] / l) * d, y - (g[1] / l) * d, z - (g[2] / l) * d];
+    };
+    let m = { p: Array.from(raw.positions), t: Array.from(raw.index) };
+    m = trim(m, (x, y) => y - hemY, h, project);
+    m = trim(m, (x, y, z) => topAt(z) - y, h, project);
+    m = largest(m);
 
-  const dir = [0, 0, 0];
-  const E = attrs[2].data;
-  for (let i = 0; i < m.p.length; i += 3) {
-    const d = touch(m.p[i], m.p[i + 1], m.p[i + 2], dir);
-    // Turn-ups are a folded second layer standing just proud of the leg.
-    const fold = t.turnup > 0.4 ? smoothstep(t.turnup + 0.12, t.turnup - 0.12, E[(i / 3) * 4]) * (cloth.thickness * 1.6 + 0.12) : 0;
-    const lift = skin + baseAt(m.p[i + 1]);
-    const need = Math.max(0, lift - d);
-    if (need > 0 && d < 90) for (let c = 0; c < 3; c++) m.p[i + c] += dir[c] * need;
-    if (fold) {
-      const l = legAt(m.p[i + 1]);
-      const dx = Math.abs(m.p[i]) - l.cx;
-      const dz = m.p[i + 2] - l.cz;
-      const q = Math.hypot(dx, dz) || 1;
-      m.p[i] += ((dx / q) * fold) * (m.p[i] < 0 ? -1 : 1);
-      m.p[i + 2] += (dz / q) * fold;
+    let rest = m;
+    {
+      const start = R.map((q) => q.reduce((sum, v, k) => {
+        if (!k) return 0;
+        const [a0, a1] = [((k - 1) / ANGLES) * Math.PI, (k / ANGLES) * Math.PI];
+        return sum + 2 * Math.hypot(v * Math.sin(a1) - q[k - 1] * Math.sin(a0), v * Math.cos(a1) - q[k - 1] * Math.cos(a0));
+      }, 0));
+      const n = m.p.length / 3;
+      const wide = new Float64Array(n);
+      const tall = new Float64Array(n);
+      const hold = new Float64Array(n);
+      const gaps = new Float64Array(n);
+      const sides = new Int8Array(n);
+      const p = m.p.slice();
+      for (let i = 0; i < n; i++) {
+        const [x, y, z] = [p[i * 3], p[i * 3 + 1], p[i * 3 + 2]];
+        const s = smoothstep(crotch + 5, crotch - 5, y);
+        const at = start[Math.round(clamp(up(y), 0, 1) * (levels - 1))];
+        const hips = Math.max(0, width(y) / at - 1) * smoothstep(top - BAND, top - BAND - 6, y);
+        const legsW = Math.max(0, legR(Math.min(y, crotch - 1)) / startR(Math.min(y, crotch - 1)) - 1);
+        wide[i] = lerp(hips, legsW, s);
+        // A little spare length where trousers crease: crotch, back of knee, ankle.
+        tall[i] = 0.035 * Math.exp(-(((y - crotch + 3) / 7) ** 2)) + 0.03 * Math.exp(-(((y - kneeY) / 8) ** 2)) + (stack / 22) * smoothstep(hemY + 26, hemY + 4, y);
+        sides[i] = y < crotch - 5 ? Math.sign(x) : 0;
+        hold[i] = smoothstep(top - BAND - 3, top - BAND + 1, y) * 0.35;
+        gaps[i] = skin + 0.08 + baseAt(y);
+        const l = legAt(y);
+        const a = lerp(Math.atan2(x, z - cz), Math.atan2(Math.abs(x) - l.cx, z - l.cz), s);
+        const wave = Math.sin(a * 3 + y * 0.1 + (x < 0 ? 1.7 : 0)) + 0.6 * Math.sin(a * 5 - y * 0.16 + 2);
+        const push = wave * Math.min(1, wide[i] * 4) * 0.45;
+        p[i * 3] += Math.sin(a) * push * (s > 0.5 && x < 0 ? -1 : 1);
+        p[i * 3 + 2] += Math.cos(a) * push;
+        p[i * 3 + 2] += Math.sin(y * 1.1) * tall[i] * 2.5;
+      }
+      const length = (a, c, d) => {
+        const w = (wide[a] + wide[c]) / 2;
+        const v = (tall[a] + tall[c]) / 2;
+        const dy = m.p[c * 3 + 1] - m.p[a * 3 + 1];
+        const flat = Math.hypot(m.p[c * 3] - m.p[a * 3], m.p[c * 3 + 2] - m.p[a * 3 + 2]);
+        return w + v < 1e-3 ? d : Math.hypot(flat * (1 + w), dy * (1 + v));
+      };
+      m = { t: m.t, p: settle({ p, t: m.t }, touch, { steps: fine ? 100 : 34, passes: fine ? 9 : 6, gap: gaps, bend: cloth.bend, stretch: cloth.stretch, weight: cloth.weight, slack: cloth.slack, hold, top, give: 0.012, length, side: sides }) };
+      m.p = relax(m, cloth.relax, hold);
     }
-  }
-  for (let i = 0; i < m.p.length; i += 3) {
-    // The floor, and the gap between the legs.
-    m.p[i + 1] = Math.max(m.p[i + 1], 0.85);
-    if (attrs[0].data[(i / 3) * 2 + 1] < crotch - 7) {
-      const s = attrs[3].data[(i / 3) * 4] < 0 ? -1 : 1;
-      if (m.p[i] * s < 0.2) m.p[i] = 0.2 * s;
+    ({ mesh: rest } = subdivide(rest, []));
+    ({ mesh: m } = subdivide(m, []));
+
+    // The pattern: a front and a back panel for each leg, meeting at the seams.
+    const lr = t.thigh / Math.PI;
+    const front = [];
+    const back = [];
+    const edge = [];
+    const trims = [];
+    for (let i = 0; i < rest.p.length; i += 3) {
+      const [x, y, z] = [rest.p[i], rest.p[i + 1], rest.p[i + 2]];
+      const side = x < 0 ? -1 : 1;
+      const ax = Math.abs(x);
+      const l = legAt(Math.min(y, crotch - 1));
+      const hip = smoothstep(crotch - 2, crotch + 12, y);
+      front.push(side * lerp(l.cx + lr * Math.atan2(ax - l.cx, z - l.cz), ring * Math.atan2(ax, z - cz), hip), y);
+      back.push(side * lerp(l.cx + lr * Math.atan2(ax - l.cx, l.cz - z), ring * Math.atan2(ax, cz - z), hip), y);
+      edge.push(y - hemY, y - hemY, topAt(z) - y, lerp(l.cz, cz, hip) - z);
+      trims.push(Math.atan2(x, z - cz) * ring, y > crotch - 2 ? x : 99, 99, 99);
     }
-  }
+    const attrs = [{ size: 2, data: front }, { size: 2, data: back }, { size: 4, data: edge }, { size: 4, data: trims, period: TAU * ring }];
+
+    const dir = [0, 0, 0];
+    const E = attrs[2].data;
+    for (let i = 0; i < m.p.length; i += 3) {
+      const d = touch(m.p[i], m.p[i + 1], m.p[i + 2], dir);
+      // Turn-ups are a folded second layer standing just proud of the leg.
+      const fold = t.turnup > 0.4 ? smoothstep(t.turnup + 0.12, t.turnup - 0.12, E[(i / 3) * 4]) * (cloth.thickness * 1.6 + 0.12) : 0;
+      const lift = skin + baseAt(m.p[i + 1]);
+      const need = Math.max(0, lift - d);
+      if (need > 0 && d < 90) for (let c = 0; c < 3; c++) m.p[i + c] += dir[c] * need;
+      if (fold) {
+        const l = legAt(m.p[i + 1]);
+        const dx = Math.abs(m.p[i]) - l.cx;
+        const dz = m.p[i + 2] - l.cz;
+        const q = Math.hypot(dx, dz) || 1;
+        m.p[i] += ((dx / q) * fold) * (m.p[i] < 0 ? -1 : 1);
+        m.p[i + 2] += (dz / q) * fold;
+      }
+    }
+    for (let i = 0; i < m.p.length; i += 3) {
+      // The floor, and the gap between the legs.
+      m.p[i + 1] = Math.max(m.p[i + 1], 0.85);
+      if (attrs[0].data[(i / 3) * 2 + 1] < crotch - 7) {
+        const s = attrs[3].data[(i / 3) * 4] < 0 ? -1 : 1;
+        if (m.p[i] * s < 0.2) m.p[i] = 0.2 * s;
+      }
+    }
+    return { p: m.p, t: m.t, attrs };
+  };
+  const { p, t: faces, attrs } = ready === 'plan' ? {} : ready ?? build();
   const spare = (y) => width(y) - around[Math.round(clamp(up(y), 0, 1) * (levels - 1))];
   return {
     kind: 'bottom',
-    p: m.p,
-    t: m.t,
+    p,
+    t: faces,
     attrs,
     thickness: cloth.thickness,
     collar: BAND,
